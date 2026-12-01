@@ -55,7 +55,7 @@ One mod, `mods/db-client/`, with no layout of its own:
 
 - `mod.json`: `"place": "none"`, `"focusable": true`, and one palette entry, "DB Client", that runs `tab.new { name: "db", mod: "db-client" }`.
 - `main.js`: one `View` class.
-- Four Lucide stroke icons, `chevron-right.svg`, `chevron-down.svg`, `check.svg`, `copy.svg`, with `LICENSE-Lucide.txt`.
+- Five Lucide stroke icons with `LICENSE-Lucide.txt`: `chevron-right.svg`, `chevron-down.svg`, `check.svg`, `copy.svg`, and `database.svg`, which the mod itself does not draw; it is for a button that opens the tab.
 - `helper/`: a Node program (ES modules) with the packages `pg`, `pg-cursor` and `mssql`. It needs `npm install` once.
 
 From `gpui-kit`: `View`, `div`, `svg`. From `gpui-base`: `v_flex`, `h_flex`, `InputState`, `Input`, `EditorState`, `Editor`, `Scrollbar`, `v_virtual_list`, `VirtualListScrollHandle`. From `herdr`: `exec`, `appHome`, `theme`, `settings`, `checking`, `nextCommand`.

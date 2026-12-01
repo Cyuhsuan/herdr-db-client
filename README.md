@@ -55,6 +55,30 @@ If `cmd-enter` does nothing while the editor has the keyboard, bind it in `~/.co
 "mod:db-client": { "cmd-enter": "db-client.run" }
 ```
 
+### A Database button in the tab bar
+
+Clone the built-in `tabs` mod first (`herdr-app do mod.clone '{"name":"tabs","as":"my-tabs"}'`) and change `"mod": "tabs"` to `"mod": "my-tabs"` in your layout. Then, in `mods/my-tabs/main.js`, add this next to the other panel buttons:
+
+```js
+// Database: this space's DB Client tab. Shows it, or opens one.
+const databaseButton = () => {
+  const ids = (space?.tabs ?? []).map(tab => tab.id);
+  const pane = panes().find(p => p.mod === "db-client" && ids.includes(p.tab));
+  const on = Boolean(pane) && space.tabs.some(tab => tab.id === pane.tab && tab.active);
+  // Its own tint behind it: faint while another tab shows, stronger while the DB Client tab does.
+  const tint = alpha => /^#[0-9a-fA-F]{6}$/.test(t.ansi4 ?? "") ? t.ansi4 + alpha : t.selected;
+  return h_flex().id("panel-database").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+    .text_size(12).bg(tint(on ? "D0" : "80")).text_color(t.foreground)
+    .hover(s => s.bg(tint("A8"))).on_mouse_down("left", stop)
+    .on_click(() => {
+      if (pane) run("tab.select", { id: pane.tab });
+      else run("tab.new", { name: "db", mod: "db-client", space: space.id });
+    }).child(svg("mods/db-client/database.svg").size(14)).child("Database");
+};
+```
+
+Then add `.child(databaseButton())` to that row's chain of buttons. It shows this space's DB Client tab, or opens one. This is not part of the mod, because it changes your own copy of `tabs`.
+
 ### Importing from the VS Code extension
 
 ```sh
@@ -91,4 +115,4 @@ Edit `mods/db-client/`, copy it into the config folder and run `herdr-app check`
 
 ## License
 
-MIT; see `LICENSE`. `chevron-down.svg`, `chevron-right.svg`, `check.svg` and `copy.svg` in `mods/db-client/` come from Lucide; their notice is in `mods/db-client/LICENSE-Lucide.txt`.
+MIT; see `LICENSE`. `chevron-down.svg`, `chevron-right.svg`, `check.svg`, `copy.svg` and `database.svg` in `mods/db-client/` come from Lucide; their notice is in `mods/db-client/LICENSE-Lucide.txt`.

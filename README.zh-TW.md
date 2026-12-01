@@ -55,6 +55,30 @@ herdr-app check ~/.config/herdr-app/mods/db-client
 "mod:db-client": { "cmd-enter": "db-client.run" }
 ```
 
+### 分頁列上的 Database 按鈕
+
+先複製內建的 `tabs` mod（`herdr-app do mod.clone '{"name":"tabs","as":"my-tabs"}'`），並把版面裡的 `"mod": "tabs"` 改成 `"mod": "my-tabs"`。接著在 `mods/my-tabs/main.js` 其他面板按鈕旁邊加上：
+
+```js
+// Database: this space's DB Client tab. Shows it, or opens one.
+const databaseButton = () => {
+  const ids = (space?.tabs ?? []).map(tab => tab.id);
+  const pane = panes().find(p => p.mod === "db-client" && ids.includes(p.tab));
+  const on = Boolean(pane) && space.tabs.some(tab => tab.id === pane.tab && tab.active);
+  // Its own tint behind it: faint while another tab shows, stronger while the DB Client tab does.
+  const tint = alpha => /^#[0-9a-fA-F]{6}$/.test(t.ansi4 ?? "") ? t.ansi4 + alpha : t.selected;
+  return h_flex().id("panel-database").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+    .text_size(12).bg(tint(on ? "D0" : "80")).text_color(t.foreground)
+    .hover(s => s.bg(tint("A8"))).on_mouse_down("left", stop)
+    .on_click(() => {
+      if (pane) run("tab.select", { id: pane.tab });
+      else run("tab.new", { name: "db", mod: "db-client", space: space.id });
+    }).child(svg("mods/db-client/database.svg").size(14)).child("Database");
+};
+```
+
+再把 `.child(databaseButton())` 接到那一列按鈕的鏈上。它會切到這個 space 的 DB Client 分頁，沒有就開一個。這段不屬於 mod 本體，因為改的是你自己的 `tabs` 複本。
+
 ### 從 VS Code 套件匯入
 
 ```sh
@@ -91,4 +115,4 @@ node scripts/import-vscode.mjs "名稱" "名稱"   # 匯入指定的連線
 
 ## 授權
 
-MIT，見 `LICENSE`。`mods/db-client/` 裡的 `chevron-down.svg`、`chevron-right.svg`、`check.svg`、`copy.svg` 來自 Lucide，授權聲明在 `mods/db-client/LICENSE-Lucide.txt`。
+MIT，見 `LICENSE`。`mods/db-client/` 裡的 `chevron-down.svg`、`chevron-right.svg`、`check.svg`、`copy.svg`、`database.svg` 來自 Lucide，授權聲明在 `mods/db-client/LICENSE-Lucide.txt`。
