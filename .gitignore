@@ -1,0 +1,9 @@
+.DS_Store
+*.orig
+*.rej
+.serena/
+.claude/settings.local.json
+node_modules/
+# Herdr 載入 mod 時自動寫進資料夾的檔案
+gpui-kit.d.ts
+jsconfig.json

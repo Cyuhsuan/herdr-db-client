@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "focusable": true,
+  "palette": [
+    { "title": "DB Client", "command": "tab.new", "args": { "name": "db", "mod": "db-client" }, "words": "database sql postgres postgresql mssql sql server query table" }
+  ]
+}

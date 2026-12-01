@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// The db-client mod's hands: `node db.mjs <command> '<json>'` does one thing and prints
+// one JSON object, { ok: true, data } or { ok: false, error, code? }.
+//
+//   list                                              the saved connections, without passwords
+//   save      { connection, password? }               adds or replaces one; no password keeps the old one
+//   remove    { id }
+//   test      { id }                                  connects and lists the databases
+//   databases { id }
+//   tables    { id, database }
+//   columns   { id, database, schema, table }
+//   rows      { id, database, schema, table, limit, offset }
+//   count     { id, database, schema, table }
+//   query     { id, database, sql, confirmed? }       code "confirm" asks the person first, "readonly" refuses
+
+import * as store from "./store.mjs";
+import { readOnly } from "./lib.mjs";
+
+const drivers = { postgres: () => import("./postgres.mjs"), mssql: () => import("./mssql.mjs") };
+
+class Refusal extends Error { constructor(code, message) { super(message); this.code = code; } }
+
+async function main(command, a) {
+  if (command === "list") return store.list();
+  if (command === "save") return store.save(a.connection, a.password);
+  if (command === "remove") return store.remove(a.id);
+
+  const conn = store.find(a.id);
+  const driver = await drivers[conn.type]();
+  const secret = store.password(conn.id);
+  const started = Date.now();
+  try {
+    if (command === "test" || command === "databases") return await driver.databases(conn, secret);
+    if (command === "tables") return await driver.tables(conn, secret, a.database);
+    if (command === "columns") return await driver.columns(conn, secret, a.database, a.schema, a.table);
+    if (command === "rows") return { ...(await driver.rows(conn, secret, a.database, a.schema, a.table, a.limit ?? 100, a.offset ?? 0)), ms: Date.now() - started };
+    if (command === "count") return await driver.count(conn, secret, a.database, a.schema, a.table);
+    if (command === "query") {
+      if (!readOnly(a.sql, conn.type)) {
+        if (conn.readonly) throw new Refusal("readonly", `${conn.name} is read-only: only statements that read are run on it`);
+        if (!a.confirmed) throw new Refusal("confirm", "This changes data or the schema");
+      }
+      return { ...(await driver.query(conn, secret, a.database, a.sql)), ms: Date.now() - started };
+    }
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    throw new Error(driver.describeError(e));
+  }
+  throw new Error(`Unknown command: ${command}`);
+}
+
+const [command, json] = process.argv.slice(2);
+let reply;
+try { reply = { ok: true, data: await main(command, json ? JSON.parse(json) : {}) }; }
+catch (e) { reply = { ok: false, error: e.message || String(e), ...(e.code && e instanceof Refusal ? { code: e.code } : {}) }; }
+process.stdout.write(JSON.stringify(reply), () => process.exit(0));
