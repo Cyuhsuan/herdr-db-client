@@ -93,7 +93,7 @@ Whether SQL only reads is decided from its text, after comments, strings and quo
 - The read check cannot see a function with side effects called from a `SELECT`. On SQL Server nothing else enforces read-only.
 - The SQL Server driver reads `decimal` as a number, so trailing zeros are lost.
 - macOS only: the Keychain holds the passwords.
-- Whether `cmd-enter` reaches the mod while the editor has the keyboard has not been tried by hand. If it does not, bind `"mod:db-client": { "cmd-enter": "db-client.run" }` in `keys.json`.
+- The editor is a text input with key bindings of its own and takes `cmd-enter` before an `on_key_down` on the view sees it. The view declares `key_context("DbClient")`, binds `cmd-enter` and `ctrl-enter` with `cx.bind_keys` to the action `db-client::run` in the contexts `DbClient` and `DbClient > Input`, and handles it with `on_action`. `Input` as the editor's context name was read from the app's binary, not from its documentation. If the chord still does nothing, bind `"mod:db-client": { "cmd-enter": "db-client.run" }` in `keys.json`.
 
 ## Done when
 

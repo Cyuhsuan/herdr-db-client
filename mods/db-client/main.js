@@ -16,6 +16,7 @@ import { v_flex, h_flex, InputState, Input, EditorState, Editor, Scrollbar, v_vi
 import { exec, appHome, theme, settings, checking, nextCommand } from "herdr";
 
 const NAME = "db-client", ICONS = `mods/${NAME}`;
+const CONTEXT = "DbClient", RUN = "db-client::run"; // the key context of this view, and the action cmd-enter sends in it
 const KEEP = "db-client.state"; // localStorage: what was open, the editor's text, the two boundaries
 const PAGE = 100; // rows per page when browsing a table
 const HEADER = 40, BAR = 36, STATUS = 28, TABS = 28, DETAIL = 62, FILTER = 36; // fixed heights
@@ -86,6 +87,10 @@ export default class DbClient extends View {
     }
     this.fields.password.set_masked(true);
     if (checking()) return;
+    // The editor is a text input with key bindings of its own, and it takes cmd-enter before a key
+    // handler on this view sees it. Binding the chord to an action, also inside an input, runs
+    // the SQL from wherever the keyboard is.
+    cx.bind_keys(["cmd-enter", "ctrl-enter"].flatMap((keystroke) => [CONTEXT, `${CONTEXT} > Input`].map((context) => ({ keystroke, action: RUN, context }))));
     this.refresh(cx);
     cx.spawn(async (cx) => {
       for (;;) {
@@ -602,6 +607,8 @@ export default class DbClient extends View {
 
     return v_flex().id("db-client").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
+      .key_context(CONTEXT)
+      .on_action(RUN, (_e, cx) => { this.run(cx); cx.notify(); })
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .on_window_mouse_move((e, cx) => {
         const d = this.drag;
