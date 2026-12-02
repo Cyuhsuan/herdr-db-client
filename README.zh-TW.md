@@ -41,15 +41,17 @@ herdr-app check ~/.config/herdr-app/mods/db-client
 
 開命令面板（`cmd-shift-p`）搜尋 **DB Client**。
 
+樹上最後點的那一列是選定項目。分頁最上方會寫出它（*連線* › *資料庫* › *資料表*），Run、Export、Import、Edit connection 都作用在它身上。不能對選定項目做的按鈕會變淡，滑鼠停在上面會說明原因。
+
 | 想做的事 | 做法 |
 |---|---|
-| 新增連線 | **New**，填表單，**Save and connect** |
-| 修改或刪除連線 | 在樹上點它，再按 **Edit** |
+| 新增連線 | **New connection**，填表單，**Save and connect** |
+| 修改或刪除連線 | 在樹上點它或它底下的任何一列，再按 **Edit connection** |
 | 看資料表 | 展開連線與資料庫，點資料表；底部可切 **Data**／**Structure** |
 | 找資料表 | 在 **Filter tables** 輸入 |
-| 跑 SQL | 點連線或資料庫（編輯器下方那一列會顯示目標），寫 SQL，按 **Run** 或 `cmd-enter`。有選取文字時只跑選取的部分 |
-| 匯出 | 點資料庫（它的全部資料表）或一張資料表，按 **Export**，選 **Structure**、**Data** 或 **Structure and data**，再選資料夾。檔名會帶資料庫、資料表、內容與時間 |
-| 匯入 | 點要匯入的資料庫，按 **Import**，選 `.sql` 檔，按 **Run it** |
+| 跑 SQL | 點資料庫或資料表（編輯器下方那一列會顯示跑在哪裡），寫 SQL，按 **Run** 或 `cmd-enter`。點連線時跑在它的預設資料庫，沒設就不能跑。有選取文字時只跑選取的部分 |
+| 匯出 | 點資料庫（它的全部資料表）或一張資料表，按 **Export database** 或 **Export table**，選 **Structure**、**Data** 或 **Structure and data**，再選資料夾。檔名會帶資料庫、資料表、內容與時間 |
+| 匯入 | 點要匯入的資料庫，或它底下的資料表，按 **Import into database**，選 `.sql` 檔，按 **Run it** |
 | 看很長的值 | 點儲存格，完整內容顯示在表格下方；**Copy** 或 `cmd-c` 複製，方向鍵移動儲存格 |
 
 如果游標在編輯器裡時 `cmd-enter` 沒反應，在 `~/.config/herdr-app/keys.json` 綁定（先備份該檔）：

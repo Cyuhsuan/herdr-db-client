@@ -41,15 +41,17 @@ Before you add it, know what it does on your machine: it runs `node` (the helper
 
 Open the command palette (`cmd-shift-p`) and search for **DB Client**.
 
+The row you clicked last in the tree is the selection. The top of the tab spells it out (*connection* › *database* › *table*), and Run, Export, Import and Edit connection all work on it. A button that cannot act on the selection is faded; hover over it to see why.
+
 | To do this | Do this |
 |---|---|
-| Add a connection | **New**, fill in the form, **Save and connect** |
-| Change or delete one | Click it in the tree, then **Edit** |
+| Add a connection | **New connection**, fill in the form, **Save and connect** |
+| Change or delete one | Click it, or anything under it, in the tree, then **Edit connection** |
 | See a table | Open the connection and a database, click the table. **Data** / **Structure** switch at the bottom |
 | Find a table | Type in **Filter tables** |
-| Run SQL | Click a connection or database (the bar under the editor shows the target), write SQL, press **Run** or `cmd-enter`. With text selected, only the selection runs |
-| Export | Click a database (all its tables) or a table, **Export**, choose **Structure**, **Data** or **Structure and data**, then a folder. The file is named after the database, the table, what is in it and the time |
-| Import | Click the database to import into, **Import**, choose a `.sql` file, **Run it** |
+| Run SQL | Click a database or a table (the bar under the editor shows where it will run), write SQL, press **Run** or `cmd-enter`. A connection runs on its default database, if it has one. With text selected, only that text runs |
+| Export | Click a database (all its tables) or a table, then **Export database** or **Export table**, choose **Structure**, **Data** or **Structure and data**, then a folder. The file is named after the database, the table, what is in it and the time |
+| Import | Click the database to import into, or a table in it, **Import into database**, choose a `.sql` file, **Run it** |
 | Read a long value | Click the cell; the full value shows under the grid. **Copy** or `cmd-c` copies it. Arrow keys move the cell |
 
 If `cmd-enter` does nothing while the editor has the keyboard, bind it in `~/.config/herdr-app/keys.json` (back the file up first):
