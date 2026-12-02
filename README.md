@@ -4,6 +4,8 @@ English | [繁體中文](README.zh-TW.md)
 
 A mod for Herdr App: `db-client`, a database client for PostgreSQL and SQL Server that lives in a tab.
 
+![The DB Client tab: the tree of connections, databases and tables, the SQL editor, and a table's rows](preview.png)
+
 It opens as a tab. A tree on the left goes connection → database → table; clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file (structure, data or both) and such a file imported back, and a new empty database can be created on a connection. PostgreSQL and SQL Server are supported.
 
 ## How it is put together
@@ -118,6 +120,7 @@ This repo follows the Herdr community layout:
 |---|---|
 | `mods/db-client/` | The mod itself, with its helper |
 | `RECIPE.md` | The brief an agent uses to build this mod from an empty folder |
+| `preview.png` | What the tab looks like, on made-up data |
 
 ## Maintaining
 
