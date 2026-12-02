@@ -85,15 +85,6 @@ const databaseButton = () => {
 
 Then add `.child(databaseButton())` to that row's chain of buttons. It shows this space's DB Client tab, or opens one. This is not part of the mod, because it changes your own copy of `tabs`.
 
-### Importing from the VS Code extension
-
-```sh
-node scripts/import-vscode.mjs                # lists what the extension has saved
-node scripts/import-vscode.mjs "name" "name"  # imports those
-```
-
-It reads the extension's saved connections from VS Code's storage, including their passwords, and writes them to the connections file and the Keychain. Nothing is printed but names.
-
 ### What an export holds
 
 | | PostgreSQL | SQL Server |
@@ -127,7 +118,6 @@ This repo follows the Herdr community layout:
 |---|---|
 | `mods/db-client/` | The mod itself, with its helper |
 | `RECIPE.md` | The brief an agent uses to build this mod from an empty folder |
-| `scripts/import-vscode.mjs` | The one-time import from the VS Code extension |
 
 There is no `preview.png` yet.
 

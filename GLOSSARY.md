@@ -33,8 +33,3 @@ _Avoid_: 資料庫（單獨使用）
 
 **匯入**（Import）:
 把 `.sql` 檔跑進選定項目所在的資料庫。對象永遠是資料庫，不是單一資料表。
-_Avoid_: 匯入連線（那是「從 VS Code 匯入連線」）
-
-**從 VS Code 匯入連線**:
-一次性把 VS Code Database Client 套件的連線設定搬進來，和匯入 `.sql` 檔無關。
-_Avoid_: 匯入、import

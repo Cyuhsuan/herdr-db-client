@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Herdr App mod, `db-client`: a tab that browses PostgreSQL and SQL Server databases and runs SQL. There is no build step and no linter. The repo follows the Herdr community layout (`mods/<name>/`, `RECIPE.md`, `scripts/`).
+A Herdr App mod, `db-client`: a tab that browses PostgreSQL and SQL Server databases and runs SQL. There is no build step and no linter. The repo follows the Herdr community layout (`mods/<name>/`, `RECIPE.md`).
 
 ## Commands
 
@@ -20,10 +20,6 @@ herdr-app check mods/db-client
 node mods/db-client/helper/db.mjs list
 node mods/db-client/helper/db.mjs tables '{"id":"<connection id>","database":"<name>"}'
 DB_CLIENT_CONFIG=/path/to/connections.json node mods/db-client/helper/db.mjs list   # use another connections file
-
-# One-time import from the VS Code Database Client extension
-node scripts/import-vscode.mjs            # lists names
-node scripts/import-vscode.mjs "name"     # imports those
 ```
 
 The app loads the mod from `~/.config/herdr-app/mods/db-client`, which is a separate copy, not a link to this repo. An edit here does nothing in the app until the changed files are copied there (that copy has its own `helper/node_modules`).
@@ -45,7 +41,7 @@ mods/db-client/main.js  --exec: node db.mjs <command> '<json>'-->  mods/db-clien
 - **`helper/db.mjs`** is the whole contract: the command list is in its header comment. It always prints `{ ok: true, data }` or `{ ok: false, error, code? }` and exits 0. The refusal codes `confirm`, `readonly` and `input` are decided here, not in the drivers; `main.js` reacts to `confirm` by asking the person and calling again with `confirmed: true`.
 - **The two drivers export the same functions** (`databases`, `tables`, `columns`, `rows`, `count`, `query`, `exportTo`, `importFrom`, `createDatabase`, `describeError`). A feature added to one needs its counterpart in the other.
 - **`helper/lib.mjs` has no database and no file access**, which is what makes it testable. Logic worth testing (SQL text analysis, identifier quoting, SQL Server script generation, output caps) goes there; the drivers stay thin.
-- **`helper/store.mjs`** keeps connections in `~/.config/db-client/connections.json` and passwords in the Keychain (service `db-client`, account = connection id). `scripts/import-vscode.mjs` imports this module directly.
+- **`helper/store.mjs`** keeps connections in `~/.config/db-client/connections.json` and passwords in the Keychain (service `db-client`, account = connection id).
 - **`main.js`** imports only from `gpui-kit`, `gpui-base` and `herdr`. It keeps its UI state in `localStorage` under `db-client.state`. `gpui-kit.d.ts` and `jsconfig.json` are written into the mod folder by Herdr on load and are gitignored.
 
 Constraints that shape the code:

@@ -85,15 +85,6 @@ const databaseButton = () => {
 
 再把 `.child(databaseButton())` 接到那一列按鈕的鏈上。它會切到這個 space 的 DB Client 分頁，沒有就開一個。這段不屬於 mod 本體，因為改的是你自己的 `tabs` 複本。
 
-### 從 VS Code 套件匯入
-
-```sh
-node scripts/import-vscode.mjs                # 列出套件存了哪些連線
-node scripts/import-vscode.mjs "名稱" "名稱"   # 匯入指定的連線
-```
-
-它從 VS Code 的儲存區讀出套件存的連線（含密碼），寫進連線設定檔與 Keychain。除了名稱以外不會印出任何內容。
-
 ### 匯出檔的內容
 
 | | PostgreSQL | SQL Server |
@@ -127,7 +118,6 @@ SQL Server 只含資料的匯出檔，會在寫入資料期間先停用這些資
 |---|---|
 | `mods/db-client/` | mod 本體與小幫手 |
 | `RECIPE.md` | 讓 agent 從空資料夾重建這個 mod 的說明 |
-| `scripts/import-vscode.mjs` | 從 VS Code 套件的一次性匯入 |
 
 目前還沒有 `preview.png`。
 
