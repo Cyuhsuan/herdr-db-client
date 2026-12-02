@@ -134,6 +134,61 @@ Herdr mod 只能 `exec` 外部程式，不能自己開資料庫連線，所以�
 - 連線表單開著時點樹，表單不跟著換。
 - 篩選框把選定項目藏起來時不特別處理，路徑仍寫出它是誰。
 
+## 新增資料庫（第四版加入）
+
+起因：要建資料庫只能在編輯器手打 `CREATE DATABASE`，而選定的連線沒有預設資料庫時 Run 是停用的（Q30），這時完全建不了。用語見 `GLOSSARY.md`。
+
+```
+| PG local › appdb  [Export database][Import into database][New database]   | [New connection][Edit connection][Refresh] |
+```
+
+| 題 | 決定 |
+|---|---|
+| Q33 範圍 | 在選定項目所屬的連線上建立資料庫（`CREATE DATABASE`）；不是新增連線 |
+| Q34 位置 | 標題列左邊，接在 Import 之後 |
+| Q35 可按條件 | 選定連線、資料庫、資料表或檢視都能按，建在它所屬的連線；沒有選定項目時停用，tooltip 寫「Pick a connection first」 |
+| Q36 介面 | 第三種面板，佔右欄，規則和 Export、Import 相同：跟著選定項目換連線，建立中不換 |
+| Q37 按鈕文字 | 「New database」；視窗寬度不到 900 時寫「Create」，tooltip 寫「New database」。名稱欄標「New database name」 |
+| Q38 名稱 | 照輸入保留，只去掉前後空白，一律加引號（理由見 `docs/adr/0001-keep-database-name-as-typed.md`）。擋掉空字串、NUL 字元與超長名稱：PostgreSQL 以 UTF-8 算 63 bytes，SQL Server 123 字元 |
+| Q39 選項 | 不開放，全用伺服器預設 |
+| Q40 唯讀連線 | 按鈕照常能按；面板寫「*連線* is read-only: no database is created on it」，不給建立鈕；小幫手另外回 `readonly` |
+| Q41 確認 | 小幫手沒帶 `confirmed` 就回 `confirm`；面板的建立鈕直接帶 `confirmed: true`，不再多問 |
+| Q42 成功後 | 重讀那條連線的資料庫清單，選定並展開新資料庫；面板留著，顯示「Created *name*」並清掉名稱欄 |
+| Q43 錯誤 | 原樣顯示資料庫回的訊息，和 Export、Import 相同；不在畫面上先檢查重名 |
+| Q44 測試 | `lib.mjs` 的一個函式負責驗證名稱並組出 `CREATE DATABASE` 文字，補測試；兩個 driver 的 `createDatabase` 只負責執行 |
+
+小幫手：
+
+- 指令 `create { id, name, confirmed? }`，逾時 120 秒。
+- 檢查順序：名稱不合法回 `input`，唯讀連線回 `readonly`，沒帶 `confirmed` 回 `confirm`，都通過才開連線。
+- 開連線的方式和 `databases` 相同，不指定資料庫：PostgreSQL 連到預設資料庫，沒設就連 `postgres`；SQL Server 連到登入帳號的預設資料庫。所以連線沒有預設資料庫也能建。
+- 兩種資料庫都不准在交易裡執行 `CREATE DATABASE`。PostgreSQL 只送一句、不帶參數、不包 `BEGIN`；SQL Server 照一般查詢執行，不開交易。這點還沒對真的資料庫跑過，實作時要實測。
+- SQL Server 的名稱上限是 123 而不是 128：沒指定 log 檔名稱時，伺服器會在資料庫名稱後面加字尾。
+
+名稱不合法時的訊息：
+
+- 空字串：`Name is required`
+- PostgreSQL 超長：`Name is too long: PostgreSQL allows 63 bytes and this one is N (a non-ASCII character takes 2 to 4)`
+- SQL Server 超長：`Name is too long: SQL Server allows 123 characters and this one is N`
+- NUL 字元：`Name cannot contain a null character`
+
+面板：
+
+- 開啟時游標在名稱欄，按 enter 等同按建立；名稱欄是空的時候建立鈕淡化。
+- 跟到另一條連線時，清掉已打的名稱、結果框與錯誤；在同一條連線裡改點資料庫或資料表，什麼都不清。
+- 建立中：按鈕寫「Creating…」並淡化，Close 與 escape 無效，不能取消。
+- 建立中點了別處：成功後只有在面板還是同一個、選定項目也還在那條連線裡時，才選定並展開新資料庫；否則只重讀清單，不搶選定項目。
+- 結果框留到下一次按建立、換連線或關閉面板；錯誤留到下一次按建立。
+- 那條連線的資料庫清單還沒載入時照樣能按，連不上就把錯誤顯示在面板上。
+- 和 Export、Import 面板、連線表單之間的切換與 escape，沿用既有規則。
+
+不改的事：
+
+- 新資料庫不會變成連線的預設資料庫。
+- 不加快捷鍵。
+
+要同步的文件：`RECIPE.md`（標題列、指令表、面板、Done when）、`README.md` 與 `README.zh-TW.md`、`db.mjs` 與 `main.js` 的檔頭註解、`CLAUDE.md` 的 driver 函式清單。
+
 ## 不在範圍內
 
-表格內編輯、新增與刪除列、CSV 匯出、勾選多張資料表匯出、匯入到單一資料表、樹列右鍵選單、查詢歷史、DDL 檢視、MySQL 等其他資料庫、SSH 通道、遠端機器（`on`）上執行。
+刪除資料庫、新增資料庫時的建立選項（owner、encoding、template、collation、資料檔位置）、新增與刪除列、CSV 匯出、勾選多張資料表匯出、匯入到單一資料表、樹列右鍵選單、查詢歷史、DDL 檢視、MySQL 等其他資料庫、SSH 通道、遠端機器（`on`）上執行。
