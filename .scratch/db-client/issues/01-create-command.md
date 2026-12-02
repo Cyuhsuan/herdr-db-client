@@ -1,0 +1,37 @@
+# 01: 小幫手的 `create` 指令
+
+**What to build:** 從命令列呼叫小幫手的 `create` 指令，就能在指定的連線上新增資料庫，PostgreSQL 與 SQL Server 都能用。名稱照輸入保留（只去掉前後空白）並一律加引號。名稱不合法、連線唯讀、沒帶 `confirmed` 時不連線，各回對應的拒絕代碼。連線沒有預設資料庫也建得出來。細節見 spec「新增資料庫（第四版加入）」的 Q38 到 Q41、Q44 與「小幫手」一段，名稱的取捨見 ADR 0001。
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+單元測試（純邏輯那個模組）：
+
+- [ ] 空字串與只有空白的名稱被拒絕，訊息是 `Name is required`
+- [ ] 名稱前後的空白被去掉，中間的空白與大小寫照原樣保留
+- [ ] 含 NUL 字元的名稱被拒絕，訊息是 `Name cannot contain a null character`
+- [ ] PostgreSQL：以 UTF-8 計算，63 bytes 的名稱通過，64 bytes 被拒絕；用非 ASCII 的名稱測一次，訊息寫出實際的 bytes 數
+- [ ] SQL Server：123 字元的名稱通過，124 字元被拒絕，訊息寫出實際的字元數
+- [ ] 組出的 `CREATE DATABASE` 文字：PostgreSQL 用雙引號、SQL Server 用方括號；名稱裡含 `"` 或 `]` 時正確重複那個字元
+
+命令列實測（對本機連線）：
+
+- [ ] 名稱不合法時回 `code: "input"`；唯讀連線回 `code: "readonly"`；沒帶 `confirmed` 回 `code: "confirm"`
+- [ ] 檢查順序是名稱、唯讀、確認：唯讀連線配不合法的名稱回 `input`，唯讀連線配合法的名稱但沒帶 `confirmed` 回 `readonly`
+- [ ] PostgreSQL 的非唯讀連線上建出 `db_client_ticket_test`，`databases` 指令列得到它
+- [ ] SQL Server 的非唯讀連線上建出 `db_client_ticket_test`，`databases` 指令列得到它
+- [ ] 再建一次同名的資料庫，回 `ok: false` 並帶資料庫原本的錯誤訊息
+- [ ] 實測完用 `query` 指令刪掉 `db_client_ticket_test`，兩種資料庫都確認清單裡已經沒有它
+
+其他：
+
+- [ ] 兩個 driver 都匯出同名的新增資料庫函式，都不在交易裡執行
+- [ ] 小幫手檔頭的指令清單、`CLAUDE.md` 的 driver 函式清單、`RECIPE.md` 的指令表都寫了 `create`
+- [ ] 既有的單元測試全部通過
+
+注意：
+
+- 實測只准建立與刪除 `db_client_ticket_test` 這一個名稱，不碰其他資料庫。
+- 本機找不到某一種資料庫的非唯讀連線時，那一項不要打勾，在 Answer 寫明沒驗到。
+- 刪除測試資料庫失敗時，在 Answer 寫明它還留在哪條連線上。

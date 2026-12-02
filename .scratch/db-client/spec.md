@@ -187,6 +187,20 @@ Herdr mod 只能 `exec` 外部程式，不能自己開資料庫連線，所以�
 - 新資料庫不會變成連線的預設資料庫。
 - 不加快捷鍵。
 
+### Testing Decisions
+
+新增資料庫的驗證落在三個地方，票的驗收項目都對到其中一個：
+
+| 落點 | 驗什麼 | 誰做 |
+|---|---|---|
+| `lib.mjs` 的單元測試（`node:test`） | 名稱驗證（空字串、NUL、兩種資料庫的長度上限、去前後空白）與組出的 `CREATE DATABASE` 文字（兩種引號、名稱裡含引號字元） | 實作的 agent |
+| 命令列呼叫小幫手，對本機連線實測 | `create` 指令的三種拒絕代碼與檢查順序；PostgreSQL 與 SQL Server 各真的建出一個資料庫 | 實作的 agent |
+| 真的視窗 | 按鈕、面板與樹的行為 | 使用者，照票上的清單看 |
+
+- 實測用的資料庫叫 `db_client_ticket_test`，建在非唯讀的本機連線上，確認後用小幫手的 `query` 指令刪掉。使用者已同意這件事，只限這個名稱。
+- `main.js` 沒有自動測試，`herdr-app check` 只確認 mod 載得起來，不算畫面驗證。
+- 兩個 driver 不另外寫測試，維持很薄。
+
 要同步的文件：`RECIPE.md`（標題列、指令表、面板、Done when）、`README.md` 與 `README.zh-TW.md`、`db.mjs` 與 `main.js` 的檔頭註解、`CLAUDE.md` 的 driver 函式清單。
 
 ## 不在範圍內
