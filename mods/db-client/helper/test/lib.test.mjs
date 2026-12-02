@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blank, statements, batches, readOnly, ident, pageSql, mssqlText, cap, connection, MAX_CELL } from "../lib.mjs";
+import { blank, statements, batches, readOnly, ident, pageSql, mssqlText, cap, connection, MAX_CELL, goSplitter, mssqlColumn, mssqlLiteral, mssqlType, mssqlCreateTable, mssqlIndexes, mssqlForeignKey, dependencyOrder, lineAt, exportName, linesOf } from "../lib.mjs";
 
 test("blank keeps length and removes comments, strings and quoted names", () => {
   const sql = "SELECT 'drop; table' AS \"update\", [delete] -- insert\n/* create /* nested */ x */ FROM t";
@@ -86,4 +86,115 @@ test("connection checks the form and fills defaults", () => {
   assert.throws(() => connection({ type: "mysql", name: "a", host: "h", user: "u" }), /type/);
   assert.throws(() => connection({ type: "postgres", name: "", host: "h", user: "u" }), /Name/);
   assert.throws(() => connection({ type: "postgres", name: "a", host: "h", user: "u", port: "abc" }), /Port/);
+});
+
+const split = (text) => { const s = goSplitter(), out = []; for (const line of text.split("\n")) { const b = s.push(line); if (b) out.push(b); } const last = s.end(); if (last) out.push(last); return out; };
+
+test("goSplitter cuts on GO lines and remembers where each batch starts", () => {
+  assert.deepEqual(split("SELECT 1\nGO\n\nSELECT 2\nSELECT 3\ngo ; -- done\nSELECT 4"), [
+    { text: "SELECT 1", line: 1 }, { text: "\nSELECT 2\nSELECT 3", line: 3 }, { text: "SELECT 4", line: 7 },
+  ]);
+});
+
+test("goSplitter leaves a GO inside a string or a comment alone", () => {
+  assert.equal(split("INSERT INTO t VALUES (N'a\nGO\nb');\nGO\n/* x\nGO\n*/ SELECT 'it''s'\nGO").length, 2);
+  assert.equal(split("SELECT 1 -- it's\nGO\nSELECT 2").length, 2);
+});
+
+test("mssqlColumn picks how a column is read and skips what cannot be inserted", () => {
+  assert.deepEqual(mssqlColumn({ name: "a", type: "int" }), { read: "[a]", kind: "number" });
+  assert.equal(mssqlColumn({ name: "a", type: "decimal" }).read, "CONVERT(varchar(60), [a])");
+  assert.equal(mssqlColumn({ name: "a", type: "datetime" }).read, "CONVERT(varchar(40), [a], 126)");
+  assert.equal(mssqlColumn({ name: "a", type: "datetime2" }).read, "CONVERT(varchar(40), [a], 121)");
+  assert.equal(mssqlColumn({ name: "a", type: "nvarchar" }).kind, "ntext");
+  assert.equal(mssqlColumn({ name: "a", type: "varbinary" }).kind, "binary");
+  assert.equal(mssqlColumn({ name: "a", type: "xml" }).read, "CONVERT(nvarchar(max), [a])");
+  assert.equal(mssqlColumn({ name: "a", type: "timestamp" }), null);
+  assert.equal(mssqlColumn({ name: "a", type: "int", computed: "([b]+1)" }), null);
+});
+
+test("mssqlLiteral writes each kind of value", () => {
+  assert.equal(mssqlLiteral(null, "ntext"), "NULL");
+  assert.equal(mssqlLiteral("it's", "ntext"), "N'it''s'");
+  assert.equal(mssqlLiteral("2026-01-05", "text"), "'2026-01-05'");
+  assert.equal(mssqlLiteral(true, "number"), "1");
+  assert.equal(mssqlLiteral("12.50", "number"), "12.50");
+  assert.equal(mssqlLiteral(Buffer.from([1, 171]), "binary"), "0x01AB");
+  assert.equal(mssqlLiteral(Buffer.alloc(0), "binary"), "0x");
+});
+
+test("mssqlType writes lengths the way CREATE TABLE wants them", () => {
+  assert.equal(mssqlType({ type: "nvarchar", length: 300 }), "nvarchar(150)");
+  assert.equal(mssqlType({ type: "nvarchar", length: -1 }), "nvarchar(max)");
+  assert.equal(mssqlType({ type: "varchar", length: 20 }), "varchar(20)");
+  assert.equal(mssqlType({ type: "decimal", precision: 18, scale: 2 }), "decimal(18,2)");
+  assert.equal(mssqlType({ type: "datetime2", scale: 7 }), "datetime2(7)");
+  assert.equal(mssqlType({ type: "int" }), "int");
+});
+
+const sample = {
+  schema: "dbo", name: "orders",
+  columns: [
+    { name: "id", type: "int", nullable: false, identity: true, seed: "1", increment: "1" },
+    { name: "note", type: "nvarchar", length: 100, nullable: true, default: "(N'x')" },
+    { name: "total", type: "decimal", precision: 10, scale: 2, nullable: false },
+    { name: "twice", type: "decimal", computed: "([total]*(2))", persisted: true },
+  ],
+  indexes: [
+    { name: "PK_orders", primary: true, clustered: true, columns: [{ name: "id" }] },
+    { name: "IX_note", unique: false, clustered: false, filter: "([note] IS NOT NULL)", columns: [{ name: "note", descending: true }, { name: "total", included: true }] },
+    { name: "UQ_total", constraint: true, unique: true, clustered: false, columns: [{ name: "total" }] },
+  ],
+};
+
+test("mssqlCreateTable writes columns, identity, defaults, computed columns and the key", () => {
+  assert.equal(mssqlCreateTable(sample), [
+    "CREATE TABLE [dbo].[orders] (",
+    "  [id] int IDENTITY(1,1) NOT NULL,",
+    "  [note] nvarchar(50) NULL DEFAULT (N'x'),",
+    "  [total] decimal(10,2) NOT NULL,",
+    "  [twice] AS ([total]*(2)) PERSISTED,",
+    "  CONSTRAINT [PK_orders] PRIMARY KEY CLUSTERED ([id])",
+    ");",
+  ].join("\n"));
+});
+
+test("mssqlIndexes writes the other indexes and unique constraints", () => {
+  assert.deepEqual(mssqlIndexes(sample), [
+    "CREATE NONCLUSTERED INDEX [IX_note] ON [dbo].[orders] ([note] DESC) INCLUDE ([total]) WHERE ([note] IS NOT NULL);",
+    "ALTER TABLE [dbo].[orders] ADD CONSTRAINT [UQ_total] UNIQUE NONCLUSTERED ([total]);",
+  ]);
+});
+
+test("mssqlForeignKey writes the reference and its actions", () => {
+  assert.equal(mssqlForeignKey({ schema: "dbo", table: "items", name: "FK_a", columns: ["order_id"], refSchema: "dbo", refTable: "orders", refColumns: ["id"], onDelete: "SET_NULL", onUpdate: "NO_ACTION" }),
+    "ALTER TABLE [dbo].[items] ADD CONSTRAINT [FK_a] FOREIGN KEY ([order_id]) REFERENCES [dbo].[orders] ([id]) ON DELETE SET NULL;");
+});
+
+test("dependencyOrder puts referenced tables first and survives a cycle", () => {
+  assert.deepEqual(dependencyOrder(["items", "orders", "users"], [["items", "orders"], ["orders", "users"], ["users", "users"]]), ["users", "orders", "items"]);
+  assert.deepEqual(dependencyOrder(["a", "b"], [["a", "b"], ["b", "a"]]), ["a", "b"]);
+  // c and d wait on a cycle; once it is broken they still come after what they point to.
+  assert.deepEqual(dependencyOrder(["d", "c", "a", "b"], [["a", "b"], ["b", "a"], ["c", "a"], ["d", "c"]]), ["a", "c", "b", "d"]);
+});
+
+test("lineAt counts lines up to a position", () => {
+  assert.equal(lineAt("a\nb\nc", 0), 1);
+  assert.equal(lineAt("a\nb\nc", 4), 3);
+});
+
+test("exportName names the file after what is in it", () => {
+  const at = new Date(2026, 11, 1, 18, 30, 5);
+  assert.equal(exportName({ database: "shop" }, "structure", at), "shop-structure-20261201-183005.sql");
+  assert.equal(exportName({ database: "my db", schema: "dbo", table: "訂單/a" }, "both", at), "my_db.dbo.訂單_a-both-20261201-183005.sql");
+});
+
+test("linesOf splits on newlines across chunks and keeps carriage returns", async () => {
+  const out = [];
+  for await (const line of linesOf(["a\r\nb", "b\n", "c\rc\n\nlast"])) out.push(line);
+  assert.deepEqual(out, ["a\r", "bb", "c\rc", "", "last"]);
+});
+
+test("goSplitter keeps a carriage return inside a string and still sees GO before one", () => {
+  assert.deepEqual(split("SELECT N'a\r\nb'\r\nGO\r\nSELECT 2").map((b) => b.text), ["SELECT N'a\r\nb'\r", "SELECT 2"]);
 });

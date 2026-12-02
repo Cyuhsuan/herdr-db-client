@@ -1,17 +1,21 @@
 import pg from "pg";
 import Cursor from "pg-cursor";
-import { cap, pageSql, statements, MAX_ROWS } from "./lib.mjs";
+import { spawn, execFileSync } from "node:child_process";
+import { createWriteStream, existsSync } from "node:fs";
+import { readFile, rename, rm, stat } from "node:fs/promises";
+import { once } from "node:events";
+import { cap, pageSql, statements, lineAt, linesOf, MAX_ROWS } from "./lib.mjs";
 
 // Every value arrives as the text the server wrote, as psql shows it.
 const raw = { getTypeParser: () => (value) => value };
 const BOOL = 16;
 
-async function open(conn, secret, database) {
+async function open(conn, secret, database, timeout = 100000) {
   const client = new pg.Client({
     host: conn.host, port: conn.port, user: conn.user, password: secret ?? undefined,
     database: database || conn.database || "postgres",
     ssl: conn.ssl ? { rejectUnauthorized: false } : false,
-    connectionTimeoutMillis: 8000, statement_timeout: 100000, application_name: "herdr-db-client", types: raw,
+    connectionTimeoutMillis: 8000, statement_timeout: timeout, application_name: "herdr-db-client", types: raw,
   });
   await client.connect();
   // The server refuses writes on a read-only connection, whatever the statement looks like.
@@ -19,8 +23,8 @@ async function open(conn, secret, database) {
   return client;
 }
 
-async function using(conn, secret, database, work) {
-  const client = await open(conn, secret, database);
+async function using(conn, secret, database, work, timeout) {
+  const client = await open(conn, secret, database, timeout);
   try { return await work(client); } finally { await client.end().catch(() => {}); }
 }
 
@@ -116,3 +120,62 @@ export const describeError = (e) => {
   if (e.code === "ECONNREFUSED") return `Cannot reach the server: ${e.message}`;
   return parts.join("\n");
 };
+
+// ---- export ----
+
+// pg_dump, from PATH or where Homebrew and Postgres.app put it.
+function findDump() {
+  const places = ["pg_dump", "/opt/homebrew/opt/libpq/bin/pg_dump", "/opt/homebrew/bin/pg_dump", "/usr/local/opt/libpq/bin/pg_dump", "/usr/local/bin/pg_dump", "/Applications/Postgres.app/Contents/Versions/latest/bin/pg_dump"];
+  for (const place of places) {
+    if (place.includes("/") && !existsSync(place)) continue;
+    try { return { path: place, help: execFileSync(place, ["--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) }; } catch { }
+  }
+  throw new Error("pg_dump was not found. Install it (brew install libpq) to export from PostgreSQL.");
+}
+
+// Writes the scope's structure, data, or both to `file` with pg_dump, rows as INSERT statements.
+export async function exportTo(conn, secret, scope, what, file) {
+  const dump = findDump();
+  const args = ["--host", conn.host, "--port", String(conn.port), "--username", conn.user, "--dbname", scope.database, "--no-password", "--no-owner", "--no-privileges"];
+  if (what === "structure") args.push("--schema-only");
+  else { args.push("--rows-per-insert=200"); if (what === "data") args.push("--data-only"); }
+  if (dump.help.includes("--no-statistics")) args.push("--no-statistics");
+  const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
+  if (scope.table) args.push("--table", `${quote(scope.schema)}.${quote(scope.table)}`);
+  const child = spawn(dump.path, args, { env: { ...process.env, PGPASSWORD: secret ?? "", PGSSLMODE: conn.ssl ? "require" : "prefer", PGCONNECT_TIMEOUT: "8" }, stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stderr.on("data", (chunk) => { if (said.length < 8000) said += chunk; });
+  const out = createWriteStream(`${file}.part`, { encoding: "utf8" });
+  try {
+    const exited = once(child, "close");
+    // pg_dump wraps its output in psql's \restrict and \unrestrict commands, which only psql understands.
+    child.stdout.setEncoding("utf8");
+    for await (const line of linesOf(child.stdout)) {
+      if (/^\\(un)?restrict\b/.test(line)) continue;
+      if (!out.write(line + "\n")) await once(out, "drain");
+    }
+    const [code] = await exited;
+    if (code !== 0) throw new Error(said.trim().split("\n").filter((l) => !/^pg_dump: (warning|detail|hint):/.test(l)).slice(0, 4).join("\n") || `pg_dump stopped with code ${code}`);
+    out.end();
+    await once(out, "finish");
+  } catch (e) { child.kill(); out.destroy(); await rm(`${file}.part`, { force: true }); throw e; }
+  await rename(`${file}.part`, file);
+  return { file, tables: null, rows: null, bytes: (await stat(file)).size };
+}
+
+// ---- import ----
+
+// Runs the whole file in one transaction: it all applies, or none of it does.
+export const importFrom = (conn, secret, database, file) => using(conn, secret, database, async (client) => {
+  const text = await readFile(file, "utf8");
+  await client.query("BEGIN");
+  try {
+    const answer = await client.query(text);
+    await client.query("COMMIT");
+    return { statements: Array.isArray(answer) ? answer.length : 1 };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    const where = e.position ? `Line ${lineAt(text, Number(e.position) - 1)}: ` : "";
+    throw new Error(`${where}${e.message}${e.detail ? `\n${e.detail}` : ""}\nNothing was changed: the import was rolled back.`);
+  }
+}, 590000);

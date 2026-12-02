@@ -12,9 +12,13 @@
 //   rows      { id, database, schema, table, limit, offset }
 //   count     { id, database, schema, table }
 //   query     { id, database, sql, confirmed? }       code "confirm" asks the person first, "readonly" refuses
+//   export    { id, database, schema?, table?, what, folder }   what: "structure" | "data" | "both"; writes a .sql file there
+//   import    { id, database, file, confirmed? }      runs a .sql file; the same two codes as query
 
 import * as store from "./store.mjs";
-import { readOnly } from "./lib.mjs";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { readOnly, exportName } from "./lib.mjs";
 
 const drivers = { postgres: () => import("./postgres.mjs"), mssql: () => import("./mssql.mjs") };
 
@@ -42,8 +46,21 @@ async function main(command, a) {
       }
       return { ...(await driver.query(conn, secret, a.database, a.sql)), ms: Date.now() - started };
     }
+    if (command === "export") {
+      if (!["structure", "data", "both"].includes(a.what)) throw new Refusal("input", "Choose structure, data or both");
+      if (!a.database) throw new Refusal("input", "Pick a database to export");
+      if (!a.folder || !existsSync(a.folder) || !statSync(a.folder).isDirectory()) throw new Refusal("input", "That folder does not exist");
+      const scope = { database: a.database, schema: a.schema, table: a.table };
+      return { ...(await driver.exportTo(conn, secret, scope, a.what, join(a.folder, exportName(scope, a.what)))), ms: Date.now() - started };
+    }
+    if (command === "import") {
+      if (!a.file || !existsSync(a.file) || !statSync(a.file).isFile()) throw new Refusal("input", "That file does not exist");
+      if (conn.readonly) throw new Refusal("readonly", `${conn.name} is read-only: nothing is imported into it`);
+      if (!a.confirmed) throw new Refusal("confirm", "An import changes data or the schema");
+      return { ...(await driver.importFrom(conn, secret, a.database, a.file)), ms: Date.now() - started };
+    }
   } catch (e) {
-    if (e instanceof Refusal) throw e;
+    if (e instanceof Refusal || /rolled back\.$/.test(e.message ?? "")) throw e;
     throw new Error(driver.describeError(e));
   }
   throw new Error(`Unknown command: ${command}`);

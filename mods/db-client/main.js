@@ -9,11 +9,14 @@
 // with Node: one command in, one JSON object out. Connections are kept in
 // ~/.config/db-client/connections.json and their passwords in the macOS Keychain.
 //
+// Export writes the picked database or table to a .sql file (structure, data or both) and
+// Import runs such a file on the picked database, all of it or none of it.
+//
 // Open it with `tab.new {mod: "db-client"}`. Bind a key to `db-client.run` to run the editor's SQL.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, EditorState, Editor, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { exec, appHome, theme, settings, checking, nextCommand } from "herdr";
+import { exec, appHome, theme, settings, checking, nextCommand, pickFolder, pickFiles } from "herdr";
 
 const NAME = "db-client", ICONS = `mods/${NAME}`;
 const CONTEXT = "DbClient", RUN = "db-client::run"; // the key context of this view, and the action cmd-enter sends in it
@@ -53,6 +56,11 @@ function measure(result) {
 
 // A theme color with some transparency. One that already carries its own alpha is left as it is.
 const fade = (color, alpha) => (/^#[0-9a-fA-F]{6}$/.test(color ?? "") ? color + alpha : color);
+
+const WHATS = [["structure", "Structure"], ["data", "Data"], ["both", "Structure and data"]];
+const LONG = 600000; // the longest a mod may wait for a program: an export or import gets all of it
+
+const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
 const number = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
@@ -268,7 +276,7 @@ export default class DbClient extends View {
 
   // Runs the editor's selection, or all of it. `confirmed` is the person's yes to a statement that writes.
   run(cx, confirmed = null) {
-    if (this.busy || this.form) return;
+    if (this.busy || this.form || this.panel) return;
     const target = confirmed?.target ?? this.target;
     if (!target) { this.note = { ok: false, text: "Pick a connection in the tree first" }; cx.notify(); return; }
     let sql = confirmed?.sql;
@@ -296,9 +304,75 @@ export default class DbClient extends View {
     cx.notify();
   }
 
+  // What Export would write: the open table, else the picked database. null when neither is picked.
+  scope() {
+    const t = this.table, target = this.target;
+    if (t) return { id: t.id, database: t.database, schema: t.schema, table: t.name, label: t.label };
+    if (target?.database) return { id: target.id, database: target.database };
+    return null;
+  }
+
+  // Opens the Export or Import panel in the place of the editor and the results.
+  openPanel(kind) {
+    const scope = kind === "export" ? this.scope() : this.target?.database ? { id: this.target.id, database: this.target.database } : null;
+    if (!scope) { this.note = { ok: false, text: kind === "export" ? "Pick a database or a table in the tree first" : "Pick a database in the tree first" }; return; }
+    this.form = null; this.note = null;
+    this.panel = { kind, scope, what: "both", file: null, busy: null, error: null, done: null };
+    this.typing = false; this.handle.focus();
+  }
+
+  closePanel() { if (!this.panel?.busy) this.panel = null; }
+
+  exportNow(cx) {
+    const p = this.panel;
+    if (!p || p.busy) return;
+    cx.spawn(async (cx) => {
+      try {
+        const folder = await pickFolder({ prompt: "Export here" });
+        if (!folder || this.panel !== p) return;
+        p.busy = "Exporting…"; p.error = null; p.done = null; cx.notify();
+        const { id, database, schema, table } = p.scope;
+        p.done = await this.call("export", { id, database, schema, table, what: p.what, folder }, LONG);
+      } catch (e) { p.error = e.message; }
+      p.busy = null; cx.notify();
+    });
+  }
+
+  chooseFile(cx) {
+    const p = this.panel;
+    if (!p || p.busy) return;
+    cx.spawn(async (cx) => {
+      try {
+        const files = await pickFiles({ prompt: "Import" });
+        if (files?.length && this.panel === p) { p.file = files[0]; p.error = null; p.done = null; }
+      } catch (e) { p.error = e.message; }
+      cx.notify();
+    });
+  }
+
+  // Runs the chosen file. The button that calls this is the person's yes.
+  importNow(cx) {
+    const p = this.panel;
+    if (!p?.file || p.busy) return;
+    p.busy = "Importing…"; p.error = null; p.done = null;
+    cx.spawn(async (cx) => {
+      try {
+        p.done = await this.call("import", { id: p.scope.id, database: p.scope.database, file: p.file, confirmed: true }, LONG);
+        p.file = null;
+        // The tree may have new tables now.
+        const key = `d:${p.scope.id}/${p.scope.database}`, conn = this.conns.find((c) => c.id === p.scope.id);
+        delete this.tables[key];
+        if (conn && this.open.has(key)) this.loadTables(conn, p.scope.database, cx);
+      } catch (e) { p.error = e.message; }
+      p.busy = null; cx.notify();
+    });
+    cx.notify();
+  }
+
   // The connection form: a new one, or one to change.
   edit(conn) {
     const c = conn ?? { type: "postgres", readonly: false, ssl: false, trustServerCertificate: true };
+    this.panel = null;
     this.form = { id: c.id ?? "", type: c.type, readonly: Boolean(c.readonly), ssl: Boolean(c.ssl), trust: c.trustServerCertificate !== false, error: null, sure: false };
     for (const key of ["name", "host", "user", "database"]) this.fields[key].set_value(c[key] ?? "");
     this.fields.port.set_value(c.port ? String(c.port) : "");
@@ -458,6 +532,64 @@ export default class DbClient extends View {
         .when(Boolean(f.id), (e) => e.child(this.button("dbc-delete", f.sure ? "Click again to delete" : "Delete", t, (_e, cx) => this.remove(cx), { danger: true })))));
   }
 
+  // The Export or Import panel.
+  panelView(t, mono) {
+    const p = this.panel, conn = this.conns.find((c) => c.id === p.scope.id), busy = Boolean(p.busy);
+    const where = `${conn?.name ?? "?"} › ${p.scope.database}${p.scope.table ? " › " + p.scope.label : ""}`;
+    const choice = ([value, label]) => div().id(`dbc-what-${value}`).h(26).px(12).flex().items_center().rounded(6).border_1().text_size(12).cursor_pointer()
+      .border_color(p.what === value ? t.accent : t.border).when(p.what === value, (e) => e.bg(t.selected)).text_color(p.what === value ? t.foreground : t.muted)
+      .on_click((_e, cx) => { if (!busy) { p.what = value; p.done = null; cx.notify(); } }).child(label);
+    const line = (text, color = t.muted) => div().text_size(12).text_color(color).child(text);
+    const path = (text) => div().font_family(mono).text_size(12).child(text);
+    let body = v_flex().w_full().max_w(640).gap(12);
+    if (p.kind === "export") {
+      body = body
+        .child(div().text_size(15).font_semibold().child("Export"))
+        .child(v_flex().gap(3).child(line(p.scope.table ? "One table" : "The whole database: every table")).child(div().child(where)))
+        .child(h_flex().gap(8).children(WHATS.map(choice)))
+        .child(line(conn?.type === "mssql"
+          ? "Writes tables with their columns, defaults, primary keys, indexes and foreign keys. Views, procedures and triggers are not included."
+          : "Made with pg_dump, so indexes, keys, sequences and views come along. Needs pg_dump on this machine."))
+        .child(line("The file is plain SQL: CREATE TABLE for structure, INSERT for rows. Import reads it back into the same kind of database.", t.dim))
+        .child(h_flex().gap(8).pt(4)
+          .child(this.button("dbc-export-go", p.busy ?? "Choose a folder and export", t, (_e, cx) => this.exportNow(cx), { primary: true, off: busy }))
+          .child(this.button("dbc-panel-close", "Close", t, (_e, cx) => { this.closePanel(); cx.notify(); }, { off: busy })))
+        .when(Boolean(p.done), (e) => {
+          const d = p.done, copied = this.copied === d.file;
+          const facts = [size(d.bytes), d.tables !== null ? `${number(d.tables)} table${d.tables === 1 ? "" : "s"}` : null, d.rows !== null ? `${number(d.rows)} row${d.rows === 1 ? "" : "s"}` : null, `${number(d.ms)} ms`].filter(Boolean).join(" · ");
+          return e.child(v_flex().p(12).gap(6).rounded(8).border_1().border_color(t.ansi2)
+            .child(div().font_semibold().child("Exported"))
+            .child(path(d.file)).child(line(facts))
+            .child(h_flex().pt(2).child(this.button("dbc-export-copy", copied ? "Copied" : "Copy path", t, (_e, cx) => { cx.write_to_clipboard(d.file); this.copied = d.file; cx.notify(); }))));
+        });
+    } else {
+      body = body
+        .child(div().text_size(15).font_semibold().child("Import"))
+        .child(v_flex().gap(3).child(line("Into")).child(div().child(where)))
+        .child(line(conn?.type === "mssql"
+          ? "Runs a .sql file made for SQL Server, batch by batch (GO separates them), in one transaction."
+          : "Runs a .sql file made for PostgreSQL in one transaction. A file that loads rows with COPY … FROM stdin needs psql instead."))
+        .child(line("If any statement fails the import stops there and everything it did is undone.", t.dim));
+      if (conn?.readonly) body = body.child(line(`${conn.name} is read-only: nothing is imported into it.`, t.ansi1));
+      else if (p.file) body = body.child(v_flex().p(12).gap(8).rounded(8).border_1().border_color(t.blocked)
+        .child(div().font_semibold().child(`Run every statement in this file on ${conn?.name ?? "?"} › ${p.scope.database}?`))
+        .child(path(p.file))
+        .child(h_flex().gap(8)
+          .child(this.button("dbc-import-go", p.busy ?? "Run it", t, (_e, cx) => this.importNow(cx), { danger: true, off: busy }))
+          .child(this.button("dbc-import-other", "Choose another file", t, (_e, cx) => this.chooseFile(cx), { off: busy }))));
+      else body = body.child(h_flex().gap(8).pt(4).child(this.button("dbc-import-choose", "Choose a .sql file", t, (_e, cx) => this.chooseFile(cx), { primary: true })));
+      body = body
+        .when(Boolean(p.done), (e) => {
+          const d = p.done, ran = d.batches !== undefined ? `${number(d.batches)} batch${d.batches === 1 ? "" : "es"}` : `${number(d.statements)} statement${d.statements === 1 ? "" : "s"}`;
+          return e.child(v_flex().p(12).gap(6).rounded(8).border_1().border_color(t.ansi2)
+            .child(div().font_semibold().child("Imported")).child(line(`${ran} · ${number(d.ms)} ms`)));
+        })
+        .child(h_flex().child(this.button("dbc-panel-close", "Close", t, (_e, cx) => { this.closePanel(); cx.notify(); }, { off: busy })));
+    }
+    return v_flex().id("dbc-panel").size_full().overflow_y_scroll().p(20).child(body
+      .when(Boolean(p.error), (e) => e.child(v_flex().font_family(mono).text_size(12).text_color(t.ansi1).children((p.error ?? "").split("\n").map((part) => div().min_h(18).child(part || " "))))));
+  }
+
   // The rows and columns of one result, `height` tall.
   grid(r, t, height, zoom, mono, base) {
     const rows = r.rows, widths = r.widths, cell = this.cell;
@@ -589,6 +721,7 @@ export default class DbClient extends View {
 
     const right = this.form
       ? div().w(rightW).h(body).flex_none().child(this.formView(t))
+      : this.panel ? div().w(rightW).h(body).flex_none().child(this.panelView(t, mono))
       : v_flex().w(rightW).h(body).flex_none()
         .child(div().id("dbc-editor").h(editorH).w_full().flex_none().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Editor.new(this.editor).size_full()))
         .child(this.grip("row", editorH, t))
@@ -623,12 +756,13 @@ export default class DbClient extends View {
         if (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter") { this.run(cx); cx.stop_propagation(); return; }
         if (e.key === "escape") {
           if (this.form) this.closeForm();
+          else if (this.panel) this.closePanel();
           else if (this.typing) { this.typing = false; this.handle.focus(); }
           else if (this.pending) this.pending = null;
           else this.cell = null;
           cx.stop_propagation(); cx.notify(); return;
         }
-        if (this.typing || this.form) return;
+        if (this.typing || this.form || this.panel) return;
         if (e.keystroke === "cmd-c" || e.keystroke === "ctrl-c") { this.copy(cx); cx.stop_propagation(); }
         else if (e.key === "down") { this.move(1, 0, cx); cx.stop_propagation(); }
         else if (e.key === "up") { this.move(-1, 0, cx); cx.stop_propagation(); }
@@ -638,6 +772,9 @@ export default class DbClient extends View {
       .child(h_flex().h(HEADER).w_full().flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().font_semibold().child("DB Client"))
         .child(div().flex_1())
+        .child(this.button("dbc-export", "Export", t, (_e, cx) => { this.openPanel("export"); cx.notify(); }, { off: !this.scope() }))
+        .child(this.button("dbc-import", "Import", t, (_e, cx) => { this.openPanel("import"); cx.notify(); }, { off: !target?.database }))
+        .child(div().w(1).h(16).flex_none().bg(t.border))
         .child(this.button("dbc-new", "New", t, (_e, cx) => { this.edit(null); cx.notify(); }))
         .child(this.button("dbc-edit", "Edit", t, (_e, cx) => { if (conn) { this.edit(conn); cx.notify(); } }, { off: !conn }))
         .child(this.button("dbc-refresh", "Refresh", t, (_e, cx) => { this.refresh(cx); cx.notify(); })))

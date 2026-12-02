@@ -166,3 +166,153 @@ export function connection(input) {
   else out.ssl = Boolean(input.ssl);
   return out;
 }
+
+// ---- export and import ----
+
+// Splits a SQL Server script into batches on lines that say only GO, a line at a time, so a
+// big file never has to be held whole. A GO inside a string or a block comment is not one.
+export function goSplitter() {
+  let lines = [], first = 1, at = 0, inString = false, depth = 0;
+  const flush = () => {
+    const text = lines.join("\n"), from = first;
+    lines = []; first = at + 1;
+    return text.trim() ? { text, line: from } : null;
+  };
+  return {
+    // Gives a finished batch when this line ends one, else null.
+    push(line) {
+      at++;
+      const plain = !inString && depth === 0;
+      if (plain && /^\s*GO\s*;?\s*(--.*)?$/i.test(line)) return flush();
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i], d = line[i + 1];
+        if (inString) { if (c === "'") { if (d === "'") i++; else inString = false; } }
+        else if (depth > 0) { if (c === "*" && d === "/") { depth--; i++; } else if (c === "/" && d === "*") { depth++; i++; } }
+        else if (c === "'") inString = true;
+        else if (c === "/" && d === "*") { depth++; i++; }
+        else if (c === "-" && d === "-") break;
+      }
+      lines.push(line);
+      return null;
+    },
+    end() { return flush(); },
+  };
+}
+
+// How each SQL Server column is read for an export and written back as a literal.
+// `read` is the expression to select; `kind` says how its value becomes SQL text. null: left out.
+export function mssqlColumn(column) {
+  const name = ident("mssql", column.name), type = column.type;
+  if (column.computed || type === "timestamp" || type === "rowversion") return null;
+  if (["tinyint", "smallint", "int", "bigint", "bit"].includes(type)) return { read: name, kind: "number" };
+  if (["decimal", "numeric"].includes(type)) return { read: `CONVERT(varchar(60), ${name})`, kind: "number" };
+  if (["money", "smallmoney"].includes(type)) return { read: `CONVERT(varchar(60), ${name}, 2)`, kind: "number" };
+  if (["float", "real"].includes(type)) return { read: `CONVERT(varchar(60), ${name}, 3)`, kind: "number" };
+  // The ISO form with a T is read the same under every language setting; the older datetime types need it.
+  if (["datetime", "smalldatetime"].includes(type)) return { read: `CONVERT(varchar(40), ${name}, 126)`, kind: "text" };
+  if (["date", "time", "datetime2", "datetimeoffset"].includes(type)) return { read: `CONVERT(varchar(40), ${name}, 121)`, kind: "text" };
+  if (["binary", "varbinary", "image"].includes(type)) return { read: name, kind: "binary" };
+  if (["char", "varchar", "text"].includes(type)) return { read: name, kind: "text" };
+  if (type === "uniqueidentifier") return { read: `CONVERT(char(36), ${name})`, kind: "text" };
+  if (["nchar", "nvarchar", "ntext", "sysname"].includes(type)) return { read: name, kind: "ntext" };
+  return { read: `CONVERT(nvarchar(max), ${name})`, kind: "ntext" }; // xml, and anything else that has a text form
+}
+
+export function mssqlLiteral(value, kind) {
+  if (value === null || value === undefined) return "NULL";
+  if (kind === "binary") return "0x" + Buffer.from(value).toString("hex").toUpperCase();
+  if (kind === "number") return typeof value === "boolean" ? (value ? "1" : "0") : String(value).trim();
+  const quoted = "'" + String(value).replace(/'/g, "''") + "'";
+  return kind === "ntext" ? "N" + quoted : quoted;
+}
+
+// A column's type as CREATE TABLE writes it. `length` is in bytes, as sys.columns keeps it.
+export function mssqlType(c) {
+  const t = c.type, size = (n) => (n < 0 ? "max" : String(n));
+  if (["varchar", "char", "varbinary", "binary"].includes(t)) return `${t}(${size(c.length)})`;
+  if (["nvarchar", "nchar"].includes(t)) return `${t}(${c.length < 0 ? "max" : c.length / 2})`;
+  if (["decimal", "numeric"].includes(t)) return `${t}(${c.precision},${c.scale})`;
+  if (["datetime2", "time", "datetimeoffset"].includes(t)) return `${t}(${c.scale})`;
+  return t;
+}
+
+// CREATE TABLE with its columns and primary key. `table` is { schema, name, columns, indexes }.
+export function mssqlCreateTable(table) {
+  const lines = table.columns.map((c) => {
+    if (c.computed) return `  ${ident("mssql", c.name)} AS ${c.computed}${c.persisted ? " PERSISTED" : ""}`;
+    return `  ${ident("mssql", c.name)} ${mssqlType(c)}${c.identity ? ` IDENTITY(${c.seed ?? 1},${c.increment ?? 1})` : ""} ${c.nullable ? "NULL" : "NOT NULL"}${c.default ? ` DEFAULT ${c.default}` : ""}`;
+  });
+  const key = table.indexes.find((i) => i.primary);
+  if (key) lines.push(`  CONSTRAINT ${ident("mssql", key.name)} PRIMARY KEY ${key.clustered ? "CLUSTERED" : "NONCLUSTERED"} (${keyColumns(key)})`);
+  return `CREATE TABLE ${ident("mssql", table.schema)}.${ident("mssql", table.name)} (\n${lines.join(",\n")}\n);`;
+}
+
+const keyColumns = (index) => index.columns.filter((c) => !c.included).map((c) => `${ident("mssql", c.name)}${c.descending ? " DESC" : ""}`).join(", ");
+
+// The table's other indexes and unique constraints, one statement each.
+export function mssqlIndexes(table) {
+  const on = `${ident("mssql", table.schema)}.${ident("mssql", table.name)}`;
+  return table.indexes.filter((i) => !i.primary).map((i) => {
+    if (i.constraint) return `ALTER TABLE ${on} ADD CONSTRAINT ${ident("mssql", i.name)} UNIQUE ${i.clustered ? "CLUSTERED" : "NONCLUSTERED"} (${keyColumns(i)});`;
+    const included = i.columns.filter((c) => c.included).map((c) => ident("mssql", c.name));
+    return `CREATE ${i.unique ? "UNIQUE " : ""}${i.clustered ? "CLUSTERED" : "NONCLUSTERED"} INDEX ${ident("mssql", i.name)} ON ${on} (${keyColumns(i)})`
+      + `${included.length ? ` INCLUDE (${included.join(", ")})` : ""}${i.filter ? ` WHERE ${i.filter}` : ""};`;
+  });
+}
+
+export function mssqlForeignKey(k) {
+  const q = (n) => ident("mssql", n), action = (a) => String(a).replace(/_/g, " ");
+  return `ALTER TABLE ${q(k.schema)}.${q(k.table)} ADD CONSTRAINT ${q(k.name)} FOREIGN KEY (${k.columns.map(q).join(", ")})`
+    + ` REFERENCES ${q(k.refSchema)}.${q(k.refTable)} (${k.refColumns.map(q).join(", ")})`
+    + `${k.onDelete !== "NO_ACTION" ? ` ON DELETE ${action(k.onDelete)}` : ""}${k.onUpdate !== "NO_ACTION" ? ` ON UPDATE ${action(k.onUpdate)}` : ""};`;
+}
+
+// Orders tables so one that others point to comes first, for a data-only import into
+// tables whose foreign keys already exist. A cycle is broken at its first table.
+export function dependencyOrder(names, edges) {
+  const waits = new Map(names.map((n) => [n, new Set()]));
+  for (const [from, to] of edges) if (from !== to && waits.has(from) && waits.has(to)) waits.get(from).add(to);
+  const out = [], left = new Set(names);
+  while (left.size) {
+    const ready = [...left].filter((n) => [...waits.get(n)].every((d) => !left.has(d)));
+    // Nothing is free: a cycle. Walk the waits until a table comes round again; that one is on
+    // the cycle, so let it through and carry on. The tables waiting on the cycle still come after it.
+    let pick = ready;
+    if (!pick.length) {
+      const seen = new Set();
+      let at = [...left][0];
+      while (!seen.has(at)) { seen.add(at); at = [...waits.get(at)].find((d) => left.has(d)); }
+      pick = [at];
+    }
+    for (const n of pick) { out.push(n); left.delete(n); }
+  }
+  return out;
+}
+
+// The line a character position falls on, from 1.
+export function lineAt(text, position) {
+  let line = 1;
+  for (let i = 0; i < position && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
+
+const safe = (name) => String(name).replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(0, 80);
+
+// "shop.public.users-data-20261201-183000.sql"
+export function exportName(scope, what, now = new Date()) {
+  const stamp = `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const parts = [scope.database, ...(scope.table ? [scope.schema, scope.table] : [])].map(safe);
+  return `${parts.join(".")}-${what}-${stamp}.sql`;
+}
+
+// The lines of a text stream, split on \n only. A \r stays where it is: inside a string
+// literal it is data, and a line reader that drops it would change the value.
+export async function* linesOf(stream) {
+  let rest = "";
+  for await (const chunk of stream) {
+    const parts = (rest + chunk).split("\n");
+    rest = parts.pop();
+    for (const part of parts) yield part;
+  }
+  if (rest) yield rest;
+}

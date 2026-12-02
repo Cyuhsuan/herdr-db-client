@@ -4,7 +4,7 @@ English | [繁體中文](README.zh-TW.md)
 
 A mod for Herdr App: `db-client`. It is meant to replace the VS Code Database Client extension for everyday work.
 
-It opens as a tab. A tree on the left goes connection → database → table; clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. PostgreSQL and SQL Server are supported.
+It opens as a tab. A tree on the left goes connection → database → table; clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file (structure, data or both) and such a file imported back. PostgreSQL and SQL Server are supported.
 
 ## How it is put together
 
@@ -23,6 +23,7 @@ A Herdr mod can run programs but cannot open a database connection itself, so a 
 
 - macOS (passwords are kept in the Keychain)
 - Node.js 20 or newer, on the app's `PATH` or in your login shell
+- `pg_dump`, only to export from PostgreSQL (`brew install libpq`)
 
 ## Install
 
@@ -34,7 +35,7 @@ herdr-app check ~/.config/herdr-app/mods/db-client
 
 If `~/.config/herdr-app/mods/db-client` already exists, back it up or rename it first. Don't overwrite it.
 
-Before you add it, know what it does on your machine: it runs `node` (the helper) and `security` (the Keychain), and the helper connects to the database servers you configure. It writes `~/.config/db-client/connections.json`.
+Before you add it, know what it does on your machine: it runs `node` (the helper), `security` (the Keychain) and, for a PostgreSQL export, `pg_dump`; the helper connects to the database servers you configure. It writes `~/.config/db-client/connections.json`, and export files into the folder you choose.
 
 ## Use
 
@@ -47,6 +48,8 @@ Open the command palette (`cmd-shift-p`) and search for **DB Client**.
 | See a table | Open the connection and a database, click the table. **Data** / **Structure** switch at the bottom |
 | Find a table | Type in **Filter tables** |
 | Run SQL | Click a connection or database (the bar under the editor shows the target), write SQL, press **Run** or `cmd-enter`. With text selected, only the selection runs |
+| Export | Click a database (all its tables) or a table, **Export**, choose **Structure**, **Data** or **Structure and data**, then a folder. The file is named after the database, the table, what is in it and the time |
+| Import | Click the database to import into, **Import**, choose a `.sql` file, **Run it** |
 | Read a long value | Click the cell; the full value shows under the grid. **Copy** or `cmd-c` copies it. Arrow keys move the cell |
 
 If `cmd-enter` does nothing while the editor has the keyboard, bind it in `~/.config/herdr-app/keys.json` (back the file up first):
@@ -88,6 +91,19 @@ node scripts/import-vscode.mjs "name" "name"  # imports those
 
 It reads the extension's saved connections from VS Code's storage, including their passwords, and writes them to the connections file and the Keychain. Nothing is printed but names.
 
+### What an export holds
+
+| | PostgreSQL | SQL Server |
+|---|---|---|
+| Made by | `pg_dump` | the helper, from the system catalog |
+| Structure | tables, indexes, keys, sequences, views | tables, columns, defaults, primary keys, indexes, unique constraints, foreign keys. **Not** views, procedures, triggers or check constraints |
+| Data | `INSERT` statements, 200 rows each | `INSERT` statements, 100 rows each. Computed and `rowversion` columns are left out; tables with an identity column are wrapped in `SET IDENTITY_INSERT` |
+| Order | as `pg_dump` writes it | tables, then rows, then indexes and foreign keys |
+
+An import runs in one transaction on both databases: if any statement fails, it stops, says which line, and everything it did is undone. A file goes back into the same kind of database it came from.
+
+A SQL Server file that holds data only switches the tables' constraints off while the rows go in and back on, checking every row, at the end. A constraint that was switched off on purpose in the target is on afterwards.
+
 ## Limits
 
 - Each result set shows at most 1,000 rows; table browsing shows 100 rows a page.
@@ -95,7 +111,10 @@ It reads the extension's saved connections from VS Code's storage, including the
 - Each action opens a new connection, so session state (temp tables, `SET`, open transactions) does not carry from one run to the next.
 - SQL Server `decimal` values lose trailing zeros (`12.50` shows as `12.5`).
 - When a connection is saved, its password passes through the helper's command line for a moment, where other processes of your own user could see it.
-- No in-grid editing, export, query history, or other databases.
+- An export or an import may take up to 10 minutes, the longest the app lets a mod wait. A stopped export leaves a `.part` file; a stopped import is rolled back.
+- A PostgreSQL import reads the whole file into memory, and cannot run a file that loads rows with `COPY … FROM stdin` (use `psql` for those).
+- A SQL Server import cannot run statements that are not allowed inside a transaction, such as `CREATE DATABASE`.
+- No in-grid editing, CSV export, choosing several tables to export, query history, or other databases.
 
 ## Herdr community
 

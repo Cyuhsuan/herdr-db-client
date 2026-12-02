@@ -1,6 +1,6 @@
 # DB Client
 
-A tab for looking at PostgreSQL and SQL Server databases and running SQL. A tree on the left goes connection → database → table. Clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree and shows the results in a grid below it. A statement that changes data or the schema asks first, and a connection marked read-only refuses it.
+A tab for looking at PostgreSQL and SQL Server databases and running SQL. A tree on the left goes connection → database → table. Clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree and shows the results in a grid below it. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file, and such a file imported back.
 
 There is no preview image yet.
 
@@ -8,7 +8,7 @@ There is no preview image yet.
 
 One block that fills its pane. All colors come from the theme. Base text is 13px.
 
-1. **Header**, 40px high, bottom border: "DB Client" in semibold, a spacer, then three buttons, "New", "Edit" (faded while no connection is picked) and "Refresh". Buttons are 26px high, bordered, 12px muted text.
+1. **Header**, 40px high, bottom border: "DB Client" in semibold, a spacer, then "Export" (faded until a database or a table is picked) and "Import" (faded until a database is picked), a 1px divider, and "New", "Edit" (faded while no connection is picked) and "Refresh". Buttons are 26px high, bordered, 12px muted text.
 2. **Tree column**, 270px wide until dragged (at least 160px, leaving the rest at least 320px).
    - A filter box, 26px high in a 36px band, placeholder "Filter tables".
    - A virtual list of 24px rows, indented 14px per level:
@@ -31,6 +31,9 @@ One block that fills its pane. All colors come from the theme. Base text is 13px
    - With nothing to show: "Click a table to see its rows, or write SQL above and press Run." in dim text. An error from the database is shown whole, in red, in the terminal font.
 6. **The connection form** takes the right column's place: a title ("New connection" or "Edit connection"), two type buttons ("PostgreSQL", "SQL Server"), fields for Name, Host, Port (150px, the label gives the default), User, Password (masked; when editing its label says an empty one keeps the saved one) and Database (optional), a "Read-only" checkbox, then "Trust the server's certificate" for SQL Server or "Use SSL" for PostgreSQL, a line saying the password goes to the Keychain, any error in red, and the buttons "Save and connect" (filled accent), "Cancel" and, when editing, a red "Delete" at the right. The form is at most 520px wide.
 
+7. **The Export panel** takes the right column's place, at most 640px wide: the title "Export"; "One table" or "The whole database: every table" over *connection* › *database* › *table*; three choices, "Structure", "Data" and "Structure and data" (the last one picked at first; the picked one has an accent border); a line saying what the file will hold for this kind of database; "Choose a folder and export" (filled accent, reads "Exporting…" meanwhile) and "Close". Afterwards a green-bordered box: "Exported", the file's path in the terminal font, its size, tables, rows and time, and "Copy path".
+8. **The Import panel**, in the same place: the title "Import"; "Into" over *connection* › *database*; what kind of file it runs; a line saying a failure undoes everything; "Choose a .sql file" (filled accent). Once a file is chosen, a box with the `blocked` border asks "Run every statement in this file on *connection* › *database*?", shows the path, and has "Run it" (red, "Importing…" meanwhile) and "Choose another file". Afterwards a green-bordered box: "Imported" with the number of statements or batches and the time. An error is shown whole in red in the terminal font. On a read-only connection it says so and offers no file button.
+
 ## How it behaves
 
 It shows no agent status.
@@ -47,6 +50,8 @@ It shows no agent status.
 - **Drag a boundary:** follows the pointer anywhere in the window and ends on release.
 - **Save and connect:** saves through the helper, closes the form, opens the connection in the tree and makes it the target. `enter` in any field does the same.
 - **Delete:** the button first changes to "Click again to delete"; the second click removes the connection and its Keychain password.
+- **Export:** writes the open table, or else the picked database, after the system's folder picker. The helper names the file `database[.schema.table]-structure|data|both-YYYYMMDD-HHMMSS.sql`.
+- **Import:** after the system's file picker and "Run it", runs the file on the picked database in one transaction. Then the database's table list is read again.
 - **Kept between runs** (in `localStorage`, key `db-client.state`): which tree rows are open, the target, the editor's text, and where the two boundaries are.
 
 ## Built from
@@ -58,9 +63,9 @@ One mod, `mods/db-client/`, with no layout of its own:
 - Five Lucide stroke icons with `LICENSE-Lucide.txt`: `chevron-right.svg`, `chevron-down.svg`, `check.svg`, `copy.svg`, and `database.svg`, which the mod itself does not draw; it is for a button that opens the tab.
 - `helper/`: a Node program (ES modules) with the packages `pg`, `pg-cursor` and `mssql`. It needs `npm install` once.
 
-From `gpui-kit`: `View`, `div`, `svg`. From `gpui-base`: `v_flex`, `h_flex`, `InputState`, `Input`, `EditorState`, `Editor`, `Scrollbar`, `v_virtual_list`, `VirtualListScrollHandle`. From `herdr`: `exec`, `appHome`, `theme`, `settings`, `checking`, `nextCommand`.
+From `gpui-kit`: `View`, `div`, `svg`. From `gpui-base`: `v_flex`, `h_flex`, `InputState`, `Input`, `EditorState`, `Editor`, `Scrollbar`, `v_virtual_list`, `VirtualListScrollHandle`. From `herdr`: `exec`, `appHome`, `theme`, `settings`, `checking`, `nextCommand`, `pickFolder`, `pickFiles`.
 
-It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through `exec` (30 s for lists, 120 s for rows and queries) and reads one JSON object from its output: `{ ok: true, data }` or `{ ok: false, error, code? }`. It first tries `node`; if the app cannot start that, it asks `/bin/zsh -lic "command -v node"` for the path once.
+It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through `exec` (30 s for lists, 120 s for rows and queries, 600 s for an export or import) and reads one JSON object from its output: `{ ok: true, data }` or `{ ok: false, error, code? }`. It first tries `node`; if the app cannot start that, it asks `/bin/zsh -lic "command -v node"` for the path once.
 
 | Command | Arguments | Gives |
 |---|---|---|
@@ -73,12 +78,20 @@ It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through
 | `rows` | the same, `limit`, `offset` | one result, with `more` and `ms` |
 | `count` | the same | a number |
 | `query` | `id`, `database`, `sql`, `confirmed?` | `{ results, messages, ms }`; `code: "confirm"` asks the person, `code: "readonly"` refuses |
+| `export` | `id`, `database`, `schema?`, `table?`, `what`, `folder` | `{ file, tables, rows, bytes, ms }`; `what` is `structure`, `data` or `both` |
+| `import` | `id`, `database`, `file`, `confirmed?` | `{ statements }` or `{ batches }`, and `ms`; the same two codes as `query` |
 
 A result is `{ columns: [{ name, type }], rows: [[text or null]], command, affected, truncated }`. Every value is text: PostgreSQL's as the server wrote it (booleans as `true`/`false`), SQL Server's formatted by the helper (dates as `YYYY-MM-DD HH:MM:SS.mmm`, bits as `1`/`0`, binary as `0x…`).
 
 The helper keeps connections in `~/.config/db-client/connections.json` (`id`, `name`, `type`, `host`, `port`, `user`, `database`, `readonly`, and `ssl` or `trustServerCertificate`) and each password in the macOS Keychain as a generic password, service `db-client`, account the connection's id, through `/usr/bin/security`.
 
 Whether SQL only reads is decided from its text, after comments, strings and quoted names are blanked: every statement must start with `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE`, `DECLARE` or `PRINT` and contain none of the writing words (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `GRANT`, `REVOKE`, `EXEC`, `EXECUTE`, `CALL`, `INTO`, `COPY`, `DO` and the like). On PostgreSQL a read-only connection also sets `default_transaction_read_only`.
+
+A PostgreSQL export runs `pg_dump --no-owner --no-privileges --rows-per-insert=200` (with `--schema-only` or `--data-only`, `--table` for one table, `--no-statistics` when that version has it), found on `PATH` or in Homebrew's and Postgres.app's folders, with the password in `PGPASSWORD`. Lines starting `\restrict` and `\unrestrict` are dropped: only psql understands them. A PostgreSQL import sends the whole file as one query between `BEGIN` and `COMMIT`.
+
+A SQL Server export is written by the helper from `sys.tables`, `sys.columns`, `sys.indexes` and `sys.foreign_keys`: `CREATE TABLE` with columns, identity, defaults, computed columns and the primary key; then rows as `INSERT … VALUES` of 100 rows, a `GO` every 20 statements, inside `SET IDENTITY_INSERT` when the table has an identity column; then the other indexes, unique constraints and foreign keys. Values are read through `CONVERT` so they survive as text: decimals and money as written, floats in style 3, `datetime` in style 126, the newer date types in style 121, binary as `0x…`. Computed and `rowversion` columns are not written. A data-only file orders tables so a referenced one comes first, and wraps the rows in `NOCHECK CONSTRAINT ALL` … `WITH CHECK CHECK CONSTRAINT ALL`, because keys that form a cycle cannot be satisfied by order alone. A SQL Server import reads the file a line at a time, cuts it at lines that say only `GO` (not inside a string or a block comment), and runs each batch in one transaction on one session.
+
+Both write to `<file>.part` and rename it when done.
 
 ## Watch out
 
@@ -92,6 +105,9 @@ Whether SQL only reads is decided from its text, after comments, strings and quo
 - SQL Server scripts are split on lines that say only `GO`.
 - The read check cannot see a function with side effects called from a `SELECT`. On SQL Server nothing else enforces read-only.
 - The SQL Server driver reads `decimal` as a number, so trailing zeros are lost.
+- Read a script's lines by splitting on `\n` only. A line reader that also drops `\r` turns a CRLF inside a string literal into LF and changes the data.
+- Open a file's stream after any `await` that comes before reading it. Node's readline, made first and iterated later, reads ahead in the gap and the loop never ends.
+- `pg_dump`'s default `COPY … FROM stdin` cannot be sent through the driver; ask for `INSERT`s.
 - macOS only: the Keychain holds the passwords.
 - The editor is a text input with key bindings of its own and takes `cmd-enter` before an `on_key_down` on the view sees it. The view declares `key_context("DbClient")`, binds `cmd-enter` and `ctrl-enter` with `cx.bind_keys` to the action `db-client::run` in the contexts `DbClient` and `DbClient > Input`, and handles it with `on_action`. `Input` as the editor's context name was read from the app's binary, not from its documentation. If the chord still does nothing, bind `"mod:db-client": { "cmd-enter": "db-client.run" }` in `keys.json`.
 
@@ -105,3 +121,5 @@ Whether SQL only reads is decided from its text, after comments, strings and quo
 - On a connection marked read-only, the same statement is refused.
 - A query of 5,000 rows shows 1,000 and says so.
 - Clicking a cell shows its whole value, and Copy puts it on the clipboard.
+- Exporting a database as "Structure and data" and importing the file into an empty database gives the same number of tables, indexes, foreign keys and rows.
+- Importing a file whose last statement fails leaves nothing behind, and the error names the line.
