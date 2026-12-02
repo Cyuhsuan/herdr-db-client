@@ -62,3 +62,17 @@ Constraints that shape the code:
 - **`.scratch/db-client/spec.md`** is the spec, in Traditional Chinese, with the decisions already made.
 
 Code comments, `RECIPE.md` and `README.md` are in English. Commit messages are in Traditional Chinese with a conventional prefix (`feat:`, `fix:`).
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default role names, recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
