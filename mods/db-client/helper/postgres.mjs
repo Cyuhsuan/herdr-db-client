@@ -53,6 +53,13 @@ async function shape(client, result, rows, more) {
 export const databases = (conn, secret) => using(conn, secret, null, async (client) =>
   (await table(client, "SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname")).map(([name]) => name));
 
+// CREATE DATABASE cannot run inside a transaction block, so this sends one plain statement:
+// no parameters (a simple query) and no BEGIN.
+export const createDatabase = (conn, secret, text) => using(conn, secret, null, async (client) => {
+  await client.query(text);
+  return null;
+});
+
 export const tables = (conn, secret, database) => using(conn, secret, database, async (client) =>
   (await table(client, `SELECT n.nspname, c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'

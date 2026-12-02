@@ -12,7 +12,8 @@
 // ~/.config/db-client/connections.json and their passwords in the macOS Keychain.
 //
 // Export writes the selected database or table to a .sql file (structure, data or both) and
-// Import runs such a file on the selection's database, all of it or none of it.
+// Import runs such a file on the selection's database, all of it or none of it. New database
+// creates an empty database on the selection's connection, named in a panel.
 //
 // Open it with `tab.new {mod: "db-client"}`. Bind a key to `db-client.run` to run the editor's SQL.
 
@@ -100,6 +101,10 @@ export default class DbClient extends View {
       this.fields[key].on("submit", (_e, cx) => this.save(cx));
     }
     this.fields.password.set_masked(true);
+    // The New database panel's name field. Enter creates, and typing fades or lights the button.
+    this.fields.newdb = typing(InputState.new({ placeholder: "Database name" }));
+    this.fields.newdb.on("submit", (_e, cx) => this.createNow(cx));
+    this.fields.newdb.on("change", (_e, cx) => cx.notify());
     if (checking()) return;
     // The editor is a text input with key bindings of its own, and it takes cmd-enter before a key
     // handler on this view sees it. Binding the chord to an action, also inside an input, runs
@@ -170,7 +175,8 @@ export default class DbClient extends View {
     });
   }
 
-  loadDatabases(conn, cx) {
+  // `after` runs once the list is in, with the list.
+  loadDatabases(conn, cx, after = null) {
     this.dbs[conn.id] = { loading: true };
     cx.spawn(async (cx) => {
       try {
@@ -179,6 +185,7 @@ export default class DbClient extends View {
         // A selected database that is gone leaves its connection selected.
         if (this.sel?.id === conn.id && this.sel.database && !list.includes(this.sel.database)) this.select({ kind: "conn", id: conn.id });
         for (const name of list) if (this.open.has(`d:${conn.id}/${name}`) && !this.tables[`d:${conn.id}/${name}`]) this.loadTables(conn, name, cx);
+        if (after) after(list);
       } catch (e) { this.dbs[conn.id] = { error: e.message }; }
       cx.notify();
     });
@@ -278,16 +285,28 @@ export default class DbClient extends View {
     return { id: s.id, database: s.database };
   }
 
+  // Where New database creates: the connection of the selection, whatever row is selected.
+  // { why } when nothing is selected.
+  createScope() {
+    const s = this.sel;
+    if (!s || !this.conns.some((c) => c.id === s.id)) return { why: "Pick a connection first" };
+    return { id: s.id };
+  }
+
+  panelScope(kind) { return kind === "export" ? this.exportScope() : kind === "import" ? this.importScope() : this.createScope(); }
+
   // Points the open panel at the selection. A chosen file and the last outcome belong to the
   // old one, so they go, unless `keep` (the work just ended and its outcome is still news).
+  // New database also drops the name typed: it belongs to the connection left.
   // A panel that is working keeps what it started with.
   follow(keep = false) {
     const p = this.panel;
     if (!p || p.busy) return;
-    const scope = p.kind === "export" ? this.exportScope() : this.importScope();
+    const scope = this.panelScope(p.kind);
     if (JSON.stringify(scope) === JSON.stringify(p.scope)) return;
     p.scope = scope; p.file = null;
     if (!keep) { p.done = null; p.error = null; }
+    if (p.kind === "create") this.fields.newdb.set_value("");
   }
 
   // One page of the open table. The row count is asked for separately: on a big table it is the slow part.
@@ -362,16 +381,56 @@ export default class DbClient extends View {
     cx.notify();
   }
 
-  // Opens the Export or Import panel in the place of the editor and the results.
+  // Opens the Export, Import or New database panel in the place of the editor and the results.
+  // A panel that is working can be replaced: its work still finishes in the background.
   openPanel(kind) {
-    const scope = kind === "export" ? this.exportScope() : this.importScope();
+    const scope = this.panelScope(kind);
     if (scope.why) { this.note = { ok: false, text: scope.why }; return; }
     this.form = null; this.note = null;
     this.panel = { kind, scope, what: "both", file: null, busy: null, error: null, done: null };
     this.typing = false; this.handle.focus();
+    if (kind === "create") {
+      this.fields.newdb.set_value("");
+      if (!this.conns.find((c) => c.id === scope.id)?.readonly) this.fields.newdb.focus();
+    }
   }
 
-  closePanel() { if (!this.panel?.busy) this.panel = null; }
+  closePanel() {
+    if (this.panel?.busy) return;
+    this.panel = null; this.typing = false; this.handle.focus();
+  }
+
+  // Creates the named database. The button and enter that call this are the person's yes, so
+  // the helper is told `confirmed`.
+  createNow(cx) {
+    const p = this.panel, scope = p?.scope;
+    if (p?.kind !== "create" || p.busy || scope.why) return;
+    const conn = this.conns.find((c) => c.id === scope.id), name = this.fields.newdb.value().trim();
+    if (!conn || conn.readonly || !name) return;
+    p.busy = "Creating…"; p.error = null; p.done = null;
+    cx.spawn(async (cx) => {
+      let made = null;
+      try {
+        made = await this.call("create", { id: scope.id, name, confirmed: true }, 120000);
+        p.done = made.name;
+        // The field is shared by every New database panel: empty it only if this one is still shown.
+        if (this.panel === p) this.fields.newdb.set_value("");
+      } catch (e) { p.error = e.message; }
+      p.busy = null;
+      if (!made) { if (this.panel === p) this.follow(true); cx.notify(); return; }
+      // The connection's list is read again. The new database is selected and opened only if
+      // the person is still on this panel and on this connection: they may have clicked away while it ran.
+      this.loadDatabases(conn, cx, (list) => {
+        if (this.panel !== p || this.sel?.id !== conn.id || !list.includes(made.name)) return;
+        this.open.add(`c:${conn.id}`); this.open.add(`d:${conn.id}/${made.name}`);
+        if (!this.tables[`d:${conn.id}/${made.name}`]) this.loadTables(conn, made.name, cx);
+        this.select({ kind: "db", id: conn.id, database: made.name });
+      });
+      if (this.panel === p) this.follow(true);
+      cx.notify();
+    });
+    cx.notify();
+  }
 
   exportNow(cx) {
     const p = this.panel, scope = p?.scope;
@@ -586,7 +645,7 @@ export default class DbClient extends View {
         .when(Boolean(f.id), (e) => e.child(this.button("dbc-delete", f.sure ? "Click again to delete" : "Delete", t, (_e, cx) => this.remove(cx), { danger: true })))));
   }
 
-  // The Export or Import panel.
+  // The Export, Import or New database panel.
   panelView(t, mono) {
     const p = this.panel, why = p.scope.why, conn = this.conns.find((c) => c.id === p.scope.id), busy = Boolean(p.busy);
     const where = why ? null : `${conn?.name ?? "?"} › ${p.scope.database}${p.scope.table ? " › " + p.scope.label : ""}`;
@@ -616,6 +675,19 @@ export default class DbClient extends View {
             .child(path(d.file)).child(line(facts))
             .child(h_flex().pt(2).child(this.button("dbc-export-copy", copied ? "Copied" : "Copy path", t, (_e, cx) => { cx.write_to_clipboard(d.file); this.copied = d.file; cx.notify(); }))));
         });
+    } else if (p.kind === "create") {
+      const name = this.fields.newdb.value().trim();
+      body = body
+        .child(div().text_size(15).font_semibold().child("New database"))
+        .child(why ? line(why, t.blocked) : v_flex().gap(3).child(line("On")).child(div().child(conn?.name ?? "?")))
+        .child(line("Creates an empty database with the server's defaults. The name is kept as typed; only spaces at either end are dropped.", t.dim));
+      if (conn?.readonly) body = body.child(line(`${conn.name} is read-only: no database is created on it`, t.ansi1));
+      else if (!why) body = body.child(this.field("newdb", "New database name", t))
+        .child(h_flex().gap(8).pt(4).child(this.button("dbc-create-go", p.busy ?? "Create", t, (_e, cx) => this.createNow(cx), { primary: true, off: busy || !name })));
+      body = body
+        .when(Boolean(p.done), (e) => e.child(h_flex().p(12).gap(6).rounded(8).border_1().border_color(t.ansi2)
+          .child(div().child("Created")).child(div().font_semibold().child(p.done ?? ""))))
+        .child(h_flex().child(this.button("dbc-panel-close", "Close", t, (_e, cx) => { this.closePanel(); cx.notify(); }, { off: busy })));
     } else {
       body = body
         .child(div().text_size(15).font_semibold().child("Import"))
@@ -772,7 +844,7 @@ export default class DbClient extends View {
     const resultH = Math.max(60, body - editorH - BAR - GRIP);
     const rows = this.tree(), index = new Map(rows.map((row) => [row.key, row]));
     const sel = this.sel, conn = sel ? this.conns.find((c) => c.id === sel.id) : null;
-    const target = this.runTarget(), exp = this.exportScope(), imp = this.importScope();
+    const target = this.runTarget(), exp = this.exportScope(), imp = this.importScope(), newDb = this.createScope();
     const narrow = width < NARROW, sep = () => div().flex_none().text_color(t.dim).child("›");
     const part = (text) => div().flex_shrink(1).min_w(0).truncate().child(text);
     const exportLabel = sel?.kind === "table" ? (sel.view ? "Export view" : "Export table") : sel?.kind === "db" ? "Export database" : "Export";
@@ -840,6 +912,7 @@ export default class DbClient extends View {
           : div().flex_shrink(1).min_w(0).truncate().text_color(t.dim).child(this.conns.length ? "Nothing selected: click a row in the tree" : "DB Client"))
         .child(this.button("dbc-export", narrow ? "Export" : exportLabel, t, (_e, cx) => { this.openPanel("export"); cx.notify(); }, { off: Boolean(exp.why), tip: exp.why ?? (narrow ? exportLabel : null) }))
         .child(this.button("dbc-import", narrow ? "Import" : "Import into database", t, (_e, cx) => { this.openPanel("import"); cx.notify(); }, { off: Boolean(imp.why), tip: imp.why ?? `Runs a .sql file on ${imp.database}` }))
+        .child(this.button("dbc-create", narrow ? "Create" : "New database", t, (_e, cx) => { this.openPanel("create"); cx.notify(); }, { off: Boolean(newDb.why), tip: newDb.why ?? (narrow ? "New database" : null) }))
         .child(div().flex_1())
         .child(div().w(1).h(16).flex_none().bg(t.border))
         .child(this.button("dbc-new", narrow ? "New" : "New connection", t, (_e, cx) => { this.edit(null); cx.notify(); }, { tip: narrow ? "New connection" : null }))

@@ -74,6 +74,12 @@ const all = async (pool, text, inputs) => (await run(pool, text, inputs, Infinit
 export const databases = (conn, secret) => using(conn, secret, null, async (pool) =>
   (await read(pool, "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY CASE WHEN database_id > 4 THEN 0 ELSE 1 END, name")).map(([name]) => name));
 
+// A plain batch with no transaction around it, as CREATE DATABASE requires.
+export const createDatabase = (conn, secret, text) => using(conn, secret, null, async (pool) => {
+  await run(pool, text);
+  return null;
+});
+
 export const tables = (conn, secret, database) => using(conn, secret, database, async (pool) =>
   (await read(pool, `SELECT s.name, o.name, o.type FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
     WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 ORDER BY CASE WHEN s.name = 'dbo' THEN 0 ELSE 1 END, s.name, o.name`))

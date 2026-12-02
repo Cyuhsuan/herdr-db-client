@@ -4,7 +4,7 @@
 
 給 Herdr App 用的 mod：`db-client`，目的是在日常工作上取代 VS Code 的 Database Client 套件。
 
-它開成一個分頁。左邊的樹是「連線 → 資料庫 → 資料表」，點資料表可以一頁一頁看資料，或看欄位結構。右邊的編輯器把 SQL 跑在樹上選到的連線與資料庫。會改資料或結構的語句執行前會先問，標成唯讀的連線則直接拒絕。資料庫或資料表可以匯出成 `.sql` 檔（結構、資料或兩者），也可以把這樣的檔案匯入回去。支援 PostgreSQL 與 SQL Server。
+它開成一個分頁。左邊的樹是「連線 → 資料庫 → 資料表」，點資料表可以一頁一頁看資料，或看欄位結構。右邊的編輯器把 SQL 跑在樹上選到的連線與資料庫。會改資料或結構的語句執行前會先問，標成唯讀的連線則直接拒絕。資料庫或資料表可以匯出成 `.sql` 檔（結構、資料或兩者），也可以把這樣的檔案匯入回去，還能在連線上新增空的資料庫。支援 PostgreSQL 與 SQL Server。
 
 ## 架構
 
@@ -41,7 +41,7 @@ herdr-app check ~/.config/herdr-app/mods/db-client
 
 開命令面板（`cmd-shift-p`）搜尋 **DB Client**。
 
-樹上最後點的那一列是選定項目。分頁最上方會寫出它（*連線* › *資料庫* › *資料表*），Run、Export、Import、Edit connection 都作用在它身上。不能對選定項目做的按鈕會變淡，滑鼠停在上面會說明原因。
+樹上最後點的那一列是選定項目。分頁最上方會寫出它（*連線* › *資料庫* › *資料表*），Run、Export、Import、New database、Edit connection 都作用在它身上。不能對選定項目做的按鈕會變淡，滑鼠停在上面會說明原因。
 
 | 想做的事 | 做法 |
 |---|---|
@@ -52,6 +52,7 @@ herdr-app check ~/.config/herdr-app/mods/db-client
 | 跑 SQL | 點資料庫或資料表（編輯器下方那一列會顯示跑在哪裡），寫 SQL，按 **Run** 或 `cmd-enter`。點連線時跑在它的預設資料庫，沒設就不能跑。有選取文字時只跑選取的部分 |
 | 匯出 | 點資料庫（它的全部資料表）或一張資料表，按 **Export database** 或 **Export table**，選 **Structure**、**Data** 或 **Structure and data**，再選資料夾。檔名會帶資料庫、資料表、內容與時間 |
 | 匯入 | 點要匯入的資料庫，或它底下的資料表，按 **Import into database**，選 `.sql` 檔，按 **Run it** |
+| 新增資料庫 | 點連線，或它底下的任一資料庫、資料表，按 **New database**，輸入名稱，按 **Create** 或 enter。新資料庫會出現在樹上並被選定。名稱照輸入保留。唯讀連線不能新增 |
 | 看很長的值 | 點儲存格，完整內容顯示在表格下方；**Copy** 或 `cmd-c` 複製，方向鍵移動儲存格 |
 
 如果游標在編輯器裡時 `cmd-enter` 沒反應，在 `~/.config/herdr-app/keys.json` 綁定（先備份該檔）：

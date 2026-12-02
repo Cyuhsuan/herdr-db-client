@@ -101,6 +101,22 @@ export function ident(type, name) {
   return type === "mssql" ? `[${String(name).replace(/]/g, "]]")}]` : `"${String(name).replace(/"/g, '""')}"`;
 }
 
+// Checks a new database's name and builds the CREATE DATABASE text. The name is kept as typed
+// (only the ends are trimmed) and always quoted. See docs/adr/0001-keep-database-name-as-typed.md.
+// SQL Server stops at 123, not 128: without a log file name the server appends a suffix to the name.
+export function createDatabase(type, input) {
+  const name = String(input ?? "").trim();
+  if (!name) throw new Error("Name is required");
+  if (name.includes("\0")) throw new Error("Name cannot contain a null character");
+  if (type === "mssql") {
+    if (name.length > 123) throw new Error(`Name is too long: SQL Server allows 123 characters and this one is ${name.length}`);
+  } else {
+    const bytes = new TextEncoder().encode(name).length;
+    if (bytes > 63) throw new Error(`Name is too long: PostgreSQL allows 63 bytes and this one is ${bytes} (a non-ASCII character takes 2 to 4)`);
+  }
+  return { name, sql: `CREATE DATABASE ${ident(type, name)}` };
+}
+
 // One page of a table, ordered by its primary key when it has one. Asks for one row
 // more than the page, so the caller knows whether another page follows.
 export function pageSql(type, schema, table, keys, limit, offset) {

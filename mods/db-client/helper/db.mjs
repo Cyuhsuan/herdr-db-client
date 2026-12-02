@@ -14,11 +14,12 @@
 //   query     { id, database, sql, confirmed? }       code "confirm" asks the person first, "readonly" refuses
 //   export    { id, database, schema?, table?, what, folder }   what: "structure" | "data" | "both"; writes a .sql file there
 //   import    { id, database, file, confirmed? }      runs a .sql file; the same two codes as query
+//   create    { id, name, confirmed? }                makes a database; "input" for a bad name, then "readonly", then "confirm"
 
 import * as store from "./store.mjs";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readOnly, exportName } from "./lib.mjs";
+import { readOnly, exportName, createDatabase } from "./lib.mjs";
 
 const drivers = { postgres: () => import("./postgres.mjs"), mssql: () => import("./mssql.mjs") };
 
@@ -52,6 +53,14 @@ async function main(command, a) {
       if (!a.folder || !existsSync(a.folder) || !statSync(a.folder).isDirectory()) throw new Refusal("input", "That folder does not exist");
       const scope = { database: a.database, schema: a.schema, table: a.table };
       return { ...(await driver.exportTo(conn, secret, scope, a.what, join(a.folder, exportName(scope, a.what)))), ms: Date.now() - started };
+    }
+    if (command === "create") {
+      let made;
+      try { made = createDatabase(conn.type, a.name); } catch (e) { throw new Refusal("input", e.message); }
+      if (conn.readonly) throw new Refusal("readonly", `${conn.name} is read-only: no database is created on it`);
+      if (!a.confirmed) throw new Refusal("confirm", "This creates a database");
+      await driver.createDatabase(conn, secret, made.sql);
+      return { name: made.name, ms: Date.now() - started };
     }
     if (command === "import") {
       if (!a.file || !existsSync(a.file) || !statSync(a.file).isFile()) throw new Refusal("input", "That file does not exist");

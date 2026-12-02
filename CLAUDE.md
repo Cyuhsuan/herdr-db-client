@@ -43,7 +43,7 @@ mods/db-client/main.js  --exec: node db.mjs <command> '<json>'-->  mods/db-clien
 ```
 
 - **`helper/db.mjs`** is the whole contract: the command list is in its header comment. It always prints `{ ok: true, data }` or `{ ok: false, error, code? }` and exits 0. The refusal codes `confirm`, `readonly` and `input` are decided here, not in the drivers; `main.js` reacts to `confirm` by asking the person and calling again with `confirmed: true`.
-- **The two drivers export the same functions** (`databases`, `tables`, `columns`, `rows`, `count`, `query`, `exportTo`, `importFrom`, `describeError`). A feature added to one needs its counterpart in the other.
+- **The two drivers export the same functions** (`databases`, `tables`, `columns`, `rows`, `count`, `query`, `exportTo`, `importFrom`, `createDatabase`, `describeError`). A feature added to one needs its counterpart in the other.
 - **`helper/lib.mjs` has no database and no file access**, which is what makes it testable. Logic worth testing (SQL text analysis, identifier quoting, SQL Server script generation, output caps) goes there; the drivers stay thin.
 - **`helper/store.mjs`** keeps connections in `~/.config/db-client/connections.json` and passwords in the Keychain (service `db-client`, account = connection id). `scripts/import-vscode.mjs` imports this module directly.
 - **`main.js`** imports only from `gpui-kit`, `gpui-base` and `herdr`. It keeps its UI state in `localStorage` under `db-client.state`. `gpui-kit.d.ts` and `jsconfig.json` are written into the mod folder by Herdr on load and are gitignored.
@@ -53,7 +53,7 @@ Constraints that shape the code:
 - `exec` gives the helper no stdin and reads at most 8 MiB of output. So SQL and a new password travel as command-line arguments, and `lib.mjs` caps results (`MAX_ROWS`, `MAX_CELL`, `MAX_BYTES`).
 - Every helper call opens its own connection. Session state does not carry between calls, and an import must do all its work inside one call and one transaction.
 - Whether SQL only reads is judged from its text (`readOnly` in `lib.mjs`), after comments, strings and quoted names are blanked. Only PostgreSQL also enforces read-only on the server.
-- Timeouts are set in `main.js`: 30 s for lists, 120 s for rows and queries, 600 s (the app's maximum) for export and import.
+- Timeouts are set in `main.js`: 30 s for lists, 120 s for rows, queries and creating a database, 600 s (the app's maximum) for export and import.
 
 ## Documents that must stay in step
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blank, statements, batches, readOnly, ident, pageSql, mssqlText, cap, connection, MAX_CELL, goSplitter, mssqlColumn, mssqlLiteral, mssqlType, mssqlCreateTable, mssqlIndexes, mssqlForeignKey, dependencyOrder, lineAt, exportName, linesOf } from "../lib.mjs";
+import { blank, statements, batches, readOnly, ident, pageSql, mssqlText, cap, connection, MAX_CELL, goSplitter, mssqlColumn, mssqlLiteral, mssqlType, mssqlCreateTable, mssqlIndexes, mssqlForeignKey, dependencyOrder, lineAt, exportName, linesOf, createDatabase } from "../lib.mjs";
 
 test("blank keeps length and removes comments, strings and quoted names", () => {
   const sql = "SELECT 'drop; table' AS \"update\", [delete] -- insert\n/* create /* nested */ x */ FROM t";
@@ -197,4 +197,42 @@ test("linesOf splits on newlines across chunks and keeps carriage returns", asyn
 
 test("goSplitter keeps a carriage return inside a string and still sees GO before one", () => {
   assert.deepEqual(split("SELECT N'a\r\nb'\r\nGO\r\nSELECT 2").map((b) => b.text), ["SELECT N'a\r\nb'\r", "SELECT 2"]);
+});
+
+test("createDatabase refuses an empty or blank name", () => {
+  for (const type of ["postgres", "mssql"]) {
+    assert.throws(() => createDatabase(type, ""), { message: "Name is required" });
+    assert.throws(() => createDatabase(type, " \t "), { message: "Name is required" });
+  }
+});
+
+test("createDatabase trims the ends and keeps inner spaces and case", () => {
+  const out = createDatabase("postgres", "  My App  ");
+  assert.equal(out.name, "My App");
+  assert.equal(out.sql, 'CREATE DATABASE "My App"');
+});
+
+test("createDatabase refuses a null character", () => {
+  assert.throws(() => createDatabase("postgres", "a\0b"), { message: "Name cannot contain a null character" });
+  assert.throws(() => createDatabase("mssql", "a\0b"), { message: "Name cannot contain a null character" });
+});
+
+test("createDatabase counts PostgreSQL names in UTF-8 bytes, up to 63", () => {
+  assert.doesNotThrow(() => createDatabase("postgres", "a".repeat(63)));
+  assert.throws(() => createDatabase("postgres", "a".repeat(64)), /allows 63 bytes and this one is 64 /);
+  // 22 three-byte characters are 66 bytes, though only 22 characters
+  assert.throws(() => createDatabase("postgres", "資".repeat(22)), /this one is 66 /);
+  assert.doesNotThrow(() => createDatabase("postgres", "資".repeat(21)));
+});
+
+test("createDatabase counts SQL Server names in characters, up to 123", () => {
+  assert.doesNotThrow(() => createDatabase("mssql", "a".repeat(123)));
+  assert.throws(() => createDatabase("mssql", "a".repeat(124)), { message: "Name is too long: SQL Server allows 123 characters and this one is 124" });
+  assert.doesNotThrow(() => createDatabase("mssql", "資".repeat(123)));
+});
+
+test("createDatabase quotes the name and doubles the quote character", () => {
+  assert.equal(createDatabase("postgres", 'we"ird').sql, 'CREATE DATABASE "we""ird"');
+  assert.equal(createDatabase("mssql", "we]ird").sql, "CREATE DATABASE [we]]ird]");
+  assert.equal(createDatabase("mssql", "plain").sql, "CREATE DATABASE [plain]");
 });

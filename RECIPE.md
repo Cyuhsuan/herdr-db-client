@@ -1,6 +1,6 @@
 # DB Client
 
-A tab for looking at PostgreSQL and SQL Server databases and running SQL. A tree on the left goes connection → database → table. Clicking a table shows its rows a page at a time, or its columns. Exactly one tree row is the selection; the header names it, and every action works on it. An editor on the right runs SQL on the selection's database and shows the results in a grid below it. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file, and such a file imported back.
+A tab for looking at PostgreSQL and SQL Server databases and running SQL. A tree on the left goes connection → database → table. Clicking a table shows its rows a page at a time, or its columns. Exactly one tree row is the selection; the header names it, and every action works on it. An editor on the right runs SQL on the selection's database and shows the results in a grid below it. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file, and such a file imported back. A new empty database can be created on the selection's connection.
 
 There is no preview image yet.
 
@@ -10,10 +10,10 @@ One block that fills its pane. All colors come from the theme. Base text is 13px
 
 1. **Header**, 40px high, bottom border. Buttons are 26px high, bordered, 12px muted text. Left to right:
    - the **selection** as a path: the connection's "PG" or "MS" tag, its name in semibold, a "read-only" pill when it is, then "› *database*" and "› *table*" as far as the selection goes. Each name is cut with an ellipsis when the header is short of room; the tag, the pill and the buttons are not. With nothing selected: "Nothing selected: click a row in the tree" in dim text, or "DB Client" while there are no connections;
-   - right after it, the two actions on the selection. The first reads "Export table", "Export view" or "Export database" after what is selected, and plain "Export" on a connection or nothing. The second reads "Import into database";
+   - right after it, the actions on the selection. The first reads "Export table", "Export view" or "Export database" after what is selected, and plain "Export" on a connection or nothing. The second reads "Import into database". The third reads "New database";
    - a spacer, a 1px divider, then "New connection", "Edit connection" and "Refresh".
-   - A button that cannot act is faded and a hover says why: "Pick a database or a table first" or "Views are not exported on SQL Server" on Export, "Pick a database first" on Import, "Pick a connection first" on Edit connection. An Import that can act says "Runs a .sql file on *database*" on hover.
-   - Below 900px wide the buttons read "Export", "Import", "New", "Edit", and a hover gives the longer label.
+   - A button that cannot act is faded and a hover says why: "Pick a database or a table first" or "Views are not exported on SQL Server" on Export, "Pick a database first" on Import, "Pick a connection first" on Edit connection and on New database (which works from any selected row: it acts on the selection's connection). An Import that can act says "Runs a .sql file on *database*" on hover.
+   - Below 900px wide the buttons read "Export", "Import", "Create", "New", "Edit", and a hover gives the longer label.
 2. **Tree column**, 270px wide until dragged (at least 160px, leaving the rest at least 320px).
    - A filter box, 26px high in a 36px band, placeholder "Filter tables".
    - A virtual list of 24px rows, indented 14px per level:
@@ -38,6 +38,7 @@ One block that fills its pane. All colors come from the theme. Base text is 13px
 
 7. **The Export panel** takes the right column's place, at most 640px wide: the title "Export"; "One table", "One view" or "The whole database: every table" over *connection* › *database* › *table*, or the reason in the `blocked` color when the selection cannot be exported, with the main button faded; three choices, "Structure", "Data" and "Structure and data" (the last one picked at first; the picked one has an accent border); a line saying what the file will hold for this kind of database; "Choose a folder and export" (filled accent, reads "Exporting…" meanwhile) and "Close". Afterwards a green-bordered box: "Exported", the file's path in the terminal font, its size, tables, rows and time, and "Copy path".
 8. **The Import panel**, in the same place: the title "Import"; "Into" over *connection* › *database*, or "Pick a database first" in the `blocked` color with the file button faded; what kind of file it runs; a line saying a failure undoes everything; "Choose a .sql file" (filled accent). Once a file is chosen, a box with the `blocked` border asks "Run every statement in this file on *connection* › *database*?", shows the path, and has "Run it" (red, "Importing…" meanwhile) and "Choose another file". Afterwards a green-bordered box: "Imported" with the number of statements or batches and the time. An error is shown whole in red in the terminal font. On a read-only connection it says so and offers no file button.
+9. **The New database panel**, in the same place: the title "New database"; "On" over the connection's name; a dim line saying it creates an empty database with the server's defaults and keeps the name as typed (only spaces at either end go); a text field labelled "New database name", focused when the panel opens; "Create" (filled accent; faded while the field is empty; reads "Creating…" meanwhile) and "Close". Afterwards a green-bordered box: "Created" and the name in semibold. An error is shown whole in red in the terminal font. On a read-only connection the panel says "*connection* is read-only: no database is created on it" in red and has no field and no Create button.
 
 ## How it behaves
 
@@ -66,7 +67,8 @@ It shows no agent status.
 - **Delete:** the button first changes to "Click again to delete"; the second click removes the connection and its Keychain password.
 - **Export:** writes the selection, one table or the whole database, after the system's folder picker. The helper names the file `database[.schema.table]-structure|data|both-YYYYMMDD-HHMMSS.sql`.
 - **Import:** after the system's file picker and "Run it", runs the file on the selection's database in one transaction. Then the database's table list is read again.
-- **Click the tree while a panel is open:** the panel follows the selection. When what it would act on changes, the chosen file and the last outcome are dropped, so a file is never run on a database it was not chosen for. On a selection the action cannot take, the panel stays and gives the reason. A panel that is exporting or importing keeps what it started with and follows afterwards, keeping its outcome. The connection form does not follow.
+- **New database:** the button always sends `confirmed: true` (it is the person's yes), as does `enter` in the field. On success the connection's database list is read again and the new database is selected and opened, using the name the helper returns. The panel stays open, shows "Created *name*" and empties the field. Close and `escape` do nothing while it works, and nothing can cancel the helper. A working panel can still be replaced by another panel or the connection form, as with Export and Import; the create then finishes anyway. If the person clicked another connection meanwhile, or closed the panel (by opening the connection form), the list is still read again but the selection is not taken back. A connection whose list has not loaded can still be used; if it cannot connect, the error shows in the panel.
+- **Click the tree while a panel is open:** the panel follows the selection. When what it would act on changes, the chosen file and the last outcome are dropped, so a file is never run on a database it was not chosen for. On a selection the action cannot take, the panel stays and gives the reason. A panel that is exporting or importing keeps what it started with and follows afterwards, keeping its outcome. The New database panel acts only on the connection: moving to another connection empties the name, the result and the error, while moving to a database or table in the same connection clears nothing. If the person moved to another connection while a create ran, the panel follows when it ends and empties only the name; that run's result or error stays until the next move (as with Export and Import). The connection form does not follow.
 - **A selection that is gone:** when a table is no longer in its database's list (after Refresh or an import) its database is selected instead; a missing database leaves its connection; a deleted connection leaves nothing.
 - **Kept between runs** (in `localStorage`, key `db-client.state`): which tree rows are open, the selection (down to the table, whose rows are not loaded again until it is clicked), the editor's text, and where the two boundaries are.
 
@@ -81,7 +83,7 @@ One mod, `mods/db-client/`, with no layout of its own:
 
 From `gpui-kit`: `View`, `div`, `svg`. From `gpui-base`: `v_flex`, `h_flex`, `InputState`, `Input`, `EditorState`, `Editor`, `Scrollbar`, `v_virtual_list`, `VirtualListScrollHandle`. From `herdr`: `exec`, `appHome`, `theme`, `settings`, `checking`, `nextCommand`, `pickFolder`, `pickFiles`.
 
-It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through `exec` (30 s for lists, 120 s for rows and queries, 600 s for an export or import) and reads one JSON object from its output: `{ ok: true, data }` or `{ ok: false, error, code? }`. It first tries `node`; if the app cannot start that, it asks `/bin/zsh -lic "command -v node"` for the path once.
+It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through `exec` (30 s for lists, 120 s for rows, queries and creating a database, 600 s for an export or import) and reads one JSON object from its output: `{ ok: true, data }` or `{ ok: false, error, code? }`. It first tries `node`; if the app cannot start that, it asks `/bin/zsh -lic "command -v node"` for the path once.
 
 | Command | Arguments | Gives |
 |---|---|---|
@@ -96,6 +98,7 @@ It runs `node <appHome>/mods/db-client/helper/db.mjs <command> '<json>'` through
 | `query` | `id`, `database`, `sql`, `confirmed?` | `{ results, messages, ms }`; `code: "confirm"` asks the person, `code: "readonly"` refuses |
 | `export` | `id`, `database`, `schema?`, `table?`, `what`, `folder` | `{ file, tables, rows, bytes, ms }`; `what` is `structure`, `data` or `both` |
 | `import` | `id`, `database`, `file`, `confirmed?` | `{ statements }` or `{ batches }`, and `ms`; the same two codes as `query` |
+| `create` | `id`, `name`, `confirmed?` | `{ name, ms }`, the name as saved (trimmed). Checks in order: `code: "input"` for a bad name, `"readonly"`, `"confirm"`; only then connects, like `databases` (no database named), and runs one `CREATE DATABASE` outside any transaction |
 
 A result is `{ columns: [{ name, type }], rows: [[text or null]], command, affected, truncated }`. Every value is text: PostgreSQL's as the server wrote it (booleans as `true`/`false`), SQL Server's formatted by the helper (dates as `YYYY-MM-DD HH:MM:SS.mmm`, bits as `1`/`0`, binary as `0x…`).
 
@@ -143,3 +146,6 @@ Both write to `<file>.part` and rename it when done.
 - With the Import panel open and a file chosen, clicking another database drops the file.
 - Exporting a database as "Structure and data" and importing the file into an empty database gives the same number of tables, indexes, foreign keys and rows.
 - Importing a file whose last statement fails leaves nothing behind, and the error names the line.
+- With any row selected, "New database" is lit; with nothing selected it is faded and says "Pick a connection first". Typing a name and pressing `enter` creates it: the tree lists it, selected and open, and the panel says "Created *name*" with an empty field.
+- Creating a name that already exists shows the database's own error in red. On a read-only connection the panel says so and has no Create button. Clicking another connection with the panel open empties the field, the result and the error; clicking a table in the same connection does not.
+- A connection without a default database can create a database.
