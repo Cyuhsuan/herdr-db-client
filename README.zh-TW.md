@@ -2,7 +2,7 @@
 
 [English](README.md) | 繁體中文
 
-給 Herdr App 用的 mod：`db-client`，目的是在日常工作上取代 VS Code 的 Database Client 套件。
+給 Herdr App 用的 mod：`db-client`，一個開在分頁裡的 PostgreSQL 與 SQL Server 資料庫用戶端。
 
 它開成一個分頁。左邊的樹是「連線 → 資料庫 → 資料表」，點資料表可以一頁一頁看資料，或看欄位結構。右邊的編輯器把 SQL 跑在樹上選到的連線與資料庫。會改資料或結構的語句執行前會先問，標成唯讀的連線則直接拒絕。資料庫或資料表可以匯出成 `.sql` 檔（結構、資料或兩者），也可以把這樣的檔案匯入回去，還能在連線上新增空的資料庫。支援 PostgreSQL 與 SQL Server。
 
@@ -118,8 +118,6 @@ SQL Server 只含資料的匯出檔，會在寫入資料期間先停用這些資
 |---|---|
 | `mods/db-client/` | mod 本體與小幫手 |
 | `RECIPE.md` | 讓 agent 從空資料夾重建這個 mod 的說明 |
-
-目前還沒有 `preview.png`。
 
 ## 維護
 

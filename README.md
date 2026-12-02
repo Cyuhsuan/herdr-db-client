@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-A mod for Herdr App: `db-client`. It is meant to replace the VS Code Database Client extension for everyday work.
+A mod for Herdr App: `db-client`, a database client for PostgreSQL and SQL Server that lives in a tab.
 
 It opens as a tab. A tree on the left goes connection → database → table; clicking a table shows its rows a page at a time, or its columns. An editor on the right runs SQL on the connection and database picked in the tree. A statement that changes data or the schema asks first, and a connection marked read-only refuses it. A database or a table can be exported to a `.sql` file (structure, data or both) and such a file imported back, and a new empty database can be created on a connection. PostgreSQL and SQL Server are supported.
 
@@ -118,8 +118,6 @@ This repo follows the Herdr community layout:
 |---|---|
 | `mods/db-client/` | The mod itself, with its helper |
 | `RECIPE.md` | The brief an agent uses to build this mod from an empty folder |
-
-There is no `preview.png` yet.
 
 ## Maintaining
 

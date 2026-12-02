@@ -31,7 +31,7 @@ README 中英兩份同步更新；db.mjs 檔頭、CLAUDE.md driver 清單、RECI
 - 處理：未修，整合分支最後會在本機 squash，這兩個 `merge:` commit 會消失。
 
 ## 審查範圍
-base main（f5f5849），head b7de8c1，改動 12 個檔案。只看規範面向，正確性和 spec 不在這次範圍。
+base main，head feat/new-database，改動 12 個檔案。只看規範面向，正確性和 spec 不在這次範圍。
 
 ## 結論
 可以 merge。沒有中以上的問題；第 1 項改兩行文件就好。
